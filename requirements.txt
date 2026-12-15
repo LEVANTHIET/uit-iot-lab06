@@ -4,3 +4,7 @@ Pillow==13.0.0
 openpyxl==3.1.5
 PyYAML==6.0.2
 hypothesis==6.112.1
+numpy==2.4.6
+opencv-python==5.1.0.95
+scikit-learn==1.9.1
+tensorflow==2.22.0

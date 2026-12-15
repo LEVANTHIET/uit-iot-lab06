@@ -11,3 +11,5 @@ exports/*.xlsx
 exports/*.png
 exports/*.jpg
 !exports/.gitkeep
+models/
+samples/
