@@ -8,6 +8,7 @@ import unittest
 from unittest.mock import MagicMock
 
 from PIL import Image
+import numpy as np
 
 from cloud.recognition_server import AttendanceProcessor
 from cloud.tb_client import ThingsBoardClient
@@ -15,6 +16,7 @@ from common.constants import STATUS_VERIFIED, UNKNOWN_STUDENT
 from common.roster import load_roster
 from core.recognizer import MockRecognizer, annotate_image
 from edge.camera_client import generate_sample_frame, prepare_image_bytes, resolve_image_paths
+from edge.usb_camera import UsbCameraCapture, encode_bgr_frame_jpeg
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 EDGE_DIR = PROJECT_ROOT / "edge"
@@ -97,6 +99,29 @@ class TestArchitectureBoundaryAndMedia(unittest.TestCase):
             _assert_valid_jpeg(self, resized_bytes)
             with Image.open(io.BytesIO(resized_bytes)) as img:
                 self.assertLessEqual(max(img.size), 800)
+
+    def test_usb_camera_capture_flushes_warmup_and_handles_missing_device(self) -> None:
+        fake_cap = MagicMock()
+        fake_cap.isOpened.return_value = True
+        fake_frame = np.zeros((960, 1280, 3), dtype=np.uint8)
+        fake_cap.read.return_value = (True, fake_frame)
+
+        with UsbCameraCapture(camera_index=0, warmup_frames=5, max_dim=640, capture_factory=lambda _i: fake_cap) as cam:
+            jpeg_bytes = cam.capture_jpeg()
+            _assert_valid_jpeg(self, jpeg_bytes)
+            with Image.open(io.BytesIO(jpeg_bytes)) as img:
+                self.assertLessEqual(max(img.size), 640)
+        self.assertEqual(fake_cap.read.call_count, 6)
+        fake_cap.release.assert_called_once()
+
+        broken_cap = MagicMock()
+        broken_cap.isOpened.return_value = False
+        with self.assertRaises(RuntimeError):
+            UsbCameraCapture(capture_factory=lambda _i: broken_cap).open()
+        broken_cap.release.assert_called_once()
+
+        with self.assertRaises(ValueError):
+            encode_bgr_frame_jpeg(None)
 
 
 class TestAttendanceProcessorPipeline(unittest.TestCase):

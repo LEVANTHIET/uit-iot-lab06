@@ -44,6 +44,7 @@ class TestDockerComposeInfra(unittest.TestCase):
         tb_ports = " ".join(str(p) for p in self.services["thingsboard"].get("ports", []))
         self.assertIn("2181:2181", zk_ports)
         self.assertIn("9092:9092", kafka_ports)
+        self.assertIn("29092:29092", kafka_ports)
         self.assertIn("9090:9090", tb_ports)
         self.assertIn("1883:1883", tb_ports)
 
@@ -53,6 +54,8 @@ class TestDockerComposeInfra(unittest.TestCase):
         tb_env = _flatten_env(self.services["thingsboard"].get("environment"))
         self.assertIn("-Xmx", zk_env)
         self.assertIn("-Xmx", kafka_env)
+        self.assertIn("INTERNAL://:29092", kafka_env)
+        self.assertIn("EXTERNAL://:9092", kafka_env)
         self.assertIn("-Xmx", tb_env)
         top_volumes = self.compose.get("volumes", {})
         self.assertIn("tb-postgres-data", top_volumes)

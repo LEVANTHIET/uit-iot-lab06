@@ -1,7 +1,7 @@
 """Thiết bị Edge Camera Client gửi ảnh điểm danh lên Kafka và nhận kết quả trả về."""
 
 import argparse
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 import io
 from pathlib import Path
 import time
@@ -16,6 +16,7 @@ from common.constants import (
     TOPIC_SEND_IMAGE,
 )
 from common.roster import load_roster
+from edge.usb_camera import UsbCameraCapture
 
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png")
 
@@ -82,8 +83,11 @@ def _load_frame_bytes(
     room_id: str,
     student_hint: str,
     max_dim: int = 800,
+    camera: UsbCameraCapture | None = None,
 ) -> bytes:
-    """Đọc và chuẩn hóa ảnh từ tệp chỉ định hoặc tự sinh khung hình mẫu JPEG."""
+    """Đọc khung hình từ USB Camera, tệp ảnh hoặc sinh khung mẫu JPEG."""
+    if camera is not None:
+        return camera.capture_jpeg()
     if image_path is not None and image_path.is_file():
         return prepare_image_bytes(image_path, max_dim=max_dim)
     return generate_sample_frame(room_id=room_id, label=student_hint)
@@ -131,24 +135,23 @@ def _send_and_receive_once(
     out_image: Path,
     timeout_sec: float,
     max_dim: int = 800,
+    camera: UsbCameraCapture | None = None,
 ) -> dict[str, str]:
-    """Gửi một khung hình vào send_image, chờ nhận receive_result và lưu ảnh phản hồi."""
-    frame_bytes = _load_frame_bytes(image_path, room_id, student_hint, max_dim=max_dim)
+    """Gửi một khung hình vào send_image, chờ nhận receive_result và đo RTT."""
+    start_t = time.perf_counter()
+    frame_bytes = _load_frame_bytes(image_path, room_id, student_hint, max_dim=max_dim, camera=camera)
     request_id = uuid.uuid4().hex[:12]
-    headers = [
-        ("room_id", room_id.encode("utf-8")),
-        ("request_id", request_id.encode("utf-8")),
-    ]
+    headers = [("room_id", room_id.encode("utf-8")), ("request_id", request_id.encode("utf-8"))]
     if student_hint:
         headers.append(("student_hint", student_hint.encode("utf-8")))
     producer.produce(TOPIC_SEND_IMAGE, value=frame_bytes, headers=headers)
     producer.flush(timeout=10)
 
     annotated_bytes, reply_headers = _wait_for_result(
-        consumer,
-        timeout_sec=timeout_sec,
-        expected_request_id=request_id,
+        consumer, timeout_sec=timeout_sec, expected_request_id=request_id
     )
+    rtt_ms = (time.perf_counter() - start_t) * 1000.0
+    reply_headers["rtt_ms"] = f"{rtt_ms:.1f}"
     out_image.parent.mkdir(parents=True, exist_ok=True)
     out_image.write_bytes(annotated_bytes)
     print(
@@ -156,9 +159,24 @@ def _send_and_receive_once(
         f"Student={reply_headers.get('student_name', 'Unknown')} | "
         f"Time={reply_headers.get('timestamp', '')} | "
         f"Status={reply_headers.get('status', '')} | "
-        f"Stored={reply_headers.get('stored', '')} -> {out_image}"
+        f"Stored={reply_headers.get('stored', '')} | RTT={rtt_ms:.1f}ms -> {out_image}"
     )
     return reply_headers
+
+
+def _create_kafka_endpoints(bootstrap_servers: str) -> tuple[Consumer, Producer]:
+    """Tạo cặp Kafka Consumer và Producer cho thiết bị Edge."""
+    group_id = f"uit-lab06-camera-client-{uuid.uuid4().hex[:8]}"
+    consumer = Consumer(
+        {
+            "bootstrap.servers": bootstrap_servers,
+            "group.id": group_id,
+            "auto.offset.reset": "latest",
+        }
+    )
+    producer = Producer({"bootstrap.servers": bootstrap_servers, "message.max.bytes": 10485760})
+    consumer.subscribe([TOPIC_RECEIVE_RESULT])
+    return consumer, producer
 
 
 def run_camera_client(
@@ -172,19 +190,11 @@ def run_camera_client(
     out_image: Path = Path("exports/latest_result.jpg"),
     timeout_sec: float = 15.0,
     max_dim: int = 800,
+    camera: UsbCameraCapture | None = None,
 ) -> list[dict[str, str]]:
-    """Chạy chu kỳ gửi ảnh điểm danh theo danh sách phòng/ảnh và thu nhận kết quả."""
+    """Chạy chu kỳ gửi ảnh điểm danh từ file hoặc USB Camera và thu nhận kết quả."""
     active_paths = list(image_paths) or ([image_path] if image_path else [])
-    group_id = f"uit-lab06-camera-client-{uuid.uuid4().hex[:8]}"
-    consumer = Consumer(
-        {
-            "bootstrap.servers": bootstrap_servers,
-            "group.id": group_id,
-            "auto.offset.reset": "latest",
-        }
-    )
-    producer = Producer({"bootstrap.servers": bootstrap_servers, "message.max.bytes": 10485760})
-    consumer.subscribe([TOPIC_RECEIVE_RESULT])
+    consumer, producer = _create_kafka_endpoints(bootstrap_servers)
     results: list[dict[str, str]] = []
     try:
         _wait_for_assignment(consumer, timeout_sec=10.0)
@@ -201,12 +211,52 @@ def run_camera_client(
                 out_image=out_image,
                 timeout_sec=timeout_sec,
                 max_dim=max_dim,
+                camera=camera,
             )
             results.append(reply)
             if interval_sec > 0 and idx + 1 < rounds:
                 time.sleep(interval_sec)
     finally:
         consumer.close()
+    return results
+
+
+def run_interactive_camera_client(
+    bootstrap_servers: str,
+    rooms: Sequence[str],
+    camera: UsbCameraCapture,
+    out_image: Path = Path("exports/latest_result.jpg"),
+    timeout_sec: float = 30.0,
+    max_dim: int = 800,
+    input_fn: Callable[[str], str] = input,
+) -> list[dict[str, str]]:
+    """Chế độ chụp tương tác qua PuTTY/SSH trên Raspberry Pi 4 (nhấn Enter để chụp)."""
+    consumer, producer = _create_kafka_endpoints(bootstrap_servers)
+    results: list[dict[str, str]] = []
+    print("=== Raspberry Pi 4 USB Camera Kafka Client ===")
+    print("Nhấn [Enter] để chụp & gửi điểm danh (hoặc nhập mã phòng) | Gõ 'q' để thoát.")
+    try:
+        _wait_for_assignment(consumer, timeout_sec=10.0)
+        while True:
+            cmd = input_fn(">> Nhấn Enter để chụp (hoặc 'q' để thoát): ").strip()
+            if cmd.lower() == "q":
+                break
+            room_id = cmd or rooms[len(results) % len(rooms)]
+            reply = _send_and_receive_once(
+                producer=producer,
+                consumer=consumer,
+                room_id=room_id,
+                student_hint="",
+                image_path=None,
+                out_image=out_image,
+                timeout_sec=timeout_sec,
+                max_dim=max_dim,
+                camera=camera,
+            )
+            results.append(reply)
+    finally:
+        consumer.close()
+        camera.close()
     return results
 
 
@@ -219,11 +269,15 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--students", default="", help="Danh sách gợi ý sinh viên cách nhau bởi dấu phẩy")
     parser.add_argument("--image", default=None, help="Đường dẫn tệp ảnh JPEG/PNG đầu vào")
     parser.add_argument("--images", default="", help="Danh sách ảnh hoặc thư mục ảnh cách nhau bởi dấu phẩy")
+    parser.add_argument("--use-camera", action="store_true", help="Chụp trực tiếp từ USB Camera")
+    parser.add_argument("--camera-index", type=int, default=0, help="Chỉ số cổng USB Camera (/dev/video0)")
+    parser.add_argument("--warmup-frames", type=int, default=5, help="Số frame đệm V4L2 xả bỏ trước khi chụp")
+    parser.add_argument("--interactive", action="store_true", help="Chế độ nhấn Enter chụp gửi trên Pi 4")
     parser.add_argument("--max-dim", type=int, default=800, help="Giới hạn cạnh dài ảnh gửi đi (pixel)")
     parser.add_argument("--out-image", default="exports/latest_result.jpg", help="Tệp lưu ảnh kết quả")
     parser.add_argument("--rounds", type=int, default=0, help="Số lượt gửi ảnh (0 = tự khớp số ảnh)")
     parser.add_argument("--interval", type=float, default=0.0, help="Khoảng nghỉ giữa các lượt (giây)")
-    parser.add_argument("--timeout", type=float, default=15.0, help="Thời gian chờ phản hồi (giây)")
+    parser.add_argument("--timeout", type=float, default=30.0, help="Thời gian chờ phản hồi (giây)")
     return parser
 
 
@@ -232,20 +286,19 @@ def main() -> None:
     args = _build_parser().parse_args()
     roster = load_roster(Path(args.roster)) if args.roster else load_roster()
     rooms = _parse_csv_list(args.rooms) or list(roster.room_ids())
+    out_path = Path(args.out_image)
+    if args.use_camera:
+        with UsbCameraCapture(args.camera_index, args.warmup_frames, args.max_dim) as cam:
+            if args.interactive:
+                run_interactive_camera_client(args.bootstrap, rooms, cam, out_path, args.timeout, args.max_dim)
+                return
+            rounds = args.rounds if args.rounds > 0 else 1
+            run_camera_client(args.bootstrap, rooms, (), rounds, args.interval, out_image=out_path, timeout_sec=args.timeout, max_dim=args.max_dim, camera=cam)
+            return
     students = _parse_csv_list(args.students)
     image_paths = resolve_image_paths(args.image, args.images)
     rounds = args.rounds if args.rounds > 0 else max(1, len(image_paths))
-    run_camera_client(
-        bootstrap_servers=args.bootstrap,
-        rooms=rooms,
-        students=students,
-        rounds=rounds,
-        interval_sec=args.interval,
-        image_paths=image_paths,
-        out_image=Path(args.out_image),
-        timeout_sec=args.timeout,
-        max_dim=args.max_dim,
-    )
+    run_camera_client(args.bootstrap, rooms, students, rounds, args.interval, image_paths=image_paths, out_image=out_path, timeout_sec=args.timeout, max_dim=args.max_dim)
 
 
 if __name__ == "__main__":
