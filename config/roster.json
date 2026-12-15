@@ -1,0 +1,33 @@
+{
+  "device_type": "attendance_room",
+  "default_cooldown_sec": 30,
+  "rooms": [
+    {
+      "room_id": "Room-C101",
+      "label": "Phòng thực hành IoT C101",
+      "building": "Tòa C",
+      "capacity": 45,
+      "access_token": "UIT_LAB06_ROOM_C101_TOKEN"
+    },
+    {
+      "room_id": "Room-C102",
+      "label": "Phòng thực hành Mạng C102",
+      "building": "Tòa C",
+      "capacity": 40,
+      "access_token": "UIT_LAB06_ROOM_C102_TOKEN"
+    },
+    {
+      "room_id": "Room-E301",
+      "label": "Phòng Lab Hệ thống nhúng E301",
+      "building": "Tòa E",
+      "capacity": 50,
+      "access_token": "UIT_LAB06_ROOM_E301_TOKEN"
+    }
+  ],
+  "students": [
+    "Le Van Thiet",
+    "Nguyen Van An",
+    "Tran Thi Binh",
+    "Pham Minh Khoa"
+  ]
+}
