@@ -1,0 +1,107 @@
+# UIT IoT Lab 06 — Nền Tảng Lưu Trữ & Quản Lý Điểm Danh IoT (ThingsBoard CE + Apache Kafka)
+
+Dự án thực hành môn **Công nghệ Internet of Things Hiện đại (UIT — Lab 06)** tích hợp luồng truyền nhận dữ liệu hai chiều qua **Apache Kafka** (kèm **Zookeeper**) với nền tảng lưu trữ và quản trị dữ liệu tùy biến trên **ThingsBoard Community Edition 3.8.1**.
+
+---
+
+## 1. Kiến trúc hệ thống
+
+- **Tầng Thiết bị (`edge/`)**:
+  - `edge/kafka_smoke.py`: Kiểm tra nhanh gửi/nhận bản tin JSON trên topic `TEST`.
+  - `edge/camera_client.py`: Đóng vai trò **Kafka Producer** gửi khung hình điểm danh kèm `room_id` vào topic `send_image`, đồng thời là **Kafka Consumer** đọc kết quả phản hồi đã đóng dấu từ topic `receive_result` và xuất ra màn hình/tệp ảnh.
+- **Tầng Truyền thông (`docker/docker-compose.yml`)**:
+  - `zookeeper` (`bitnamilegacy/zookeeper:3.9.3-debian-12-r22`, cổng `2181`) và `kafka` (`bitnamilegacy/kafka:3.3.2`, cổng `9092`, giữ nguyên đường dẫn `/opt/bitnami/kafka/bin/kafka-topics.sh` theo tài liệu Lab 06).
+- **Tầng Xử lý & Lõi Nghiệp vụ (`cloud/` + `core/`)**:
+  - `cloud/recognition_server.py`: Nhận ảnh từ `send_image`, chạy nhận diện (`mock` nhẹ mặc định hoặc adapter `facenet` tùy chọn cho mô hình Lab 05), đóng dấu `Room ID | Student Name | Timestamp` gửi về `receive_result`.
+  - `core/attendance.py`: Chuẩn hóa `Timestamp` đúng định dạng `HH:MM:SS DD/MM/YYYY` (`h:m:s d/m/y`), cổng chống ghi trùng thông minh **Cooldown `30s`** theo khóa `(room_id, student_name)` (giữ lại cả nhật ký `Unknown` để đối soát ra vào) và đóng gói Telemetry khóa cứng cùng mốc `ts`.
+- **Nền tảng Lưu trữ IoT (`ThingsBoard CE 3.8.1` — `dashboard/` + `cloud/provision.py`)**:
+  - Mỗi Phòng học trong `config/roster.json` được đồng bộ thành một Device độc lập có `type = "attendance_room"` (mặc định: `Room-C101`, `Room-C102`, `Room-E301`).
+  - **Entity Alias Động (`deviceType = attendance_room`)**: Tự động nhận diện mọi phòng mới trên Dashboard mà không cần cấu hình lại Widget.
+  - **Custom Widget Quản Lý & Lưu Trữ Điểm Danh**: Gom 5 khóa Telemetry (`timestamp`, `room_id`, `student_name`, `confidence`, `status`) theo phiên `(deviceId, ts)` thành bảng dữ liệu chuẩn kèm 4 thẻ KPI, lọc đa điều kiện (Phòng, Sinh viên, Trạng thái, Từ khóa) và tải xuống **CSV / Excel (`.xls`)** chuẩn UTF-8.
+
+---
+
+## 2. Cấu trúc thư mục
+
+- `config/roster.json`: Danh sách Phòng học và Sinh viên cấu hình động (thêm/bớt tùy ý không cần sửa code).
+- `common/`: Hằng số topic Kafka, khóa Telemetry và bộ nạp kiểm tra `roster.py`.
+- `core/`: Chuẩn hóa thời gian, Cooldown 30s, gom bản ghi lưu trữ, lọc/xuất CSV & Excel (`.xlsx`), engine nhận diện.
+- `dashboard/`: Custom Widget (`HTML/CSS/JS`) và bộ đóng gói Widget Bundle + Dashboard JSON cho ThingsBoard CE.
+- `cloud/`: REST/Telemetry Client gọi ThingsBoard, `provision.py` khởi tạo tự động, `recognition_server.py` và `export_cli.py`.
+- `edge/`: Trình kiểm tra Kafka `kafka_smoke.py` và thiết bị camera `camera_client.py`.
+- `tests/`: Bộ kiểm thử đơn vị và Property-based Testing (`unittest` + `hypothesis`).
+
+---
+
+## 3. Hướng dẫn vận hành & Live Demo nhanh
+
+### Bước 1: Cài đặt thư viện Python
+```powershell
+python -m pip install -r requirements.txt
+```
+
+### Bước 2: Khởi chạy hạ tầng Docker (Zookeeper + Kafka + ThingsBoard CE)
+```powershell
+docker compose -f docker/docker-compose.yml up -d
+```
+
+Kiểm tra danh sách Topic trực tiếp trong container Kafka (tương ứng Bước 5–6 tài liệu Lab 06):
+```powershell
+docker exec kafka /opt/bitnami/kafka/bin/kafka-topics.sh --list --bootstrap-server 127.0.0.1:9092
+```
+
+Kiểm tra gửi/nhận JSON trên topic `TEST` (Bước 7 tài liệu Lab 06):
+```powershell
+python -m edge.kafka_smoke --bootstrap 127.0.0.1:9092
+```
+
+### Bước 3: Tự động khởi tạo Phòng học, Custom Widget & Dashboard trên ThingsBoard
+```powershell
+python -m cloud.provision --url http://localhost:9090 --wait
+```
+- Truy cập giao diện ThingsBoard tại `http://localhost:9090`
+- Tài khoản mặc định: `tenant@thingsboard.org` / mật khẩu: `tenant`
+- Mở Dashboard: **`UIT Lab 06 - Nền Tảng Lưu Trữ & Quản Lý Điểm Danh IoT`**
+
+### Bước 4: Chạy luồng Điểm danh Hai chiều qua Kafka & Lưu trữ ThingsBoard
+Mở Terminal 1 chạy Server nhận diện & đẩy lưu trữ (Cooldown mặc định `30s`, có thể chỉnh nhanh qua `--cooldown`):
+```powershell
+python -m cloud.recognition_server --bootstrap 127.0.0.1:9092 --tb-url http://localhost:9090 --cooldown 30
+```
+
+Mở Terminal 2 chạy Client gửi ảnh đa phòng và nhận kết quả trả về:
+```powershell
+python -m edge.camera_client --bootstrap 127.0.0.1:9092 --rounds 6 --interval 1.0 --out-image exports/latest_result.jpg
+```
+
+### Bước 5: Trích xuất báo cáo CSV / Excel (`.xlsx`) từ CLI
+```powershell
+python -m cloud.export_cli --url http://localhost:9090 --csv exports/attendance.csv --xlsx exports/attendance.xlsx
+```
+
+---
+
+## 4. Tùy chỉnh thêm/bớt Phòng học & Sinh viên
+
+1. Mở tệp `config/roster.json`, thêm hoặc chỉnh sửa đối tượng trong mảng `"rooms"` (đảm bảo `room_id` và `access_token` là duy nhất) hoặc cập nhật danh sách `"students"`.
+2. Chạy lại lệnh đồng bộ idempotent:
+   ```powershell
+   python -m cloud.provision --url http://localhost:9090
+   ```
+3. Nhờ Entity Alias lọc động theo `deviceType = "attendance_room"`, phòng học mới sẽ tự động xuất hiện ngay trên bảng trạng thái phòng và Custom Widget lưu trữ điểm danh.
+
+---
+
+## 5. Tùy chọn kết nối mô hình FaceNet thực tế (Lab 05)
+
+Khi đã cài đặt môi trường TensorFlow/OpenCV của Lab 05 và huấn luyện xong `facemodel.pkl`, có thể chuyển Server sang chế độ `facenet`:
+```powershell
+python -m cloud.recognition_server --mode facenet --model-pb path/to/20180402-114759.pb --classifier-pkl path/to/facemodel.pkl --align-dir path/to/align
+```
+
+---
+
+## 6. Chạy chốt kiểm định chất lượng (Trust Pyramid)
+```powershell
+./verify.ps1
+```
