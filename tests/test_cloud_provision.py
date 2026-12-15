@@ -106,7 +106,7 @@ class _FakeThingsBoardServer:
         return _mock_response(200, record)
 
     def _handle_list_or_noop(self, method: str, url: str) -> MagicMock:
-        if method == "GET" and url.endswith("/api/widgetTypesInfos"):
+        if method == "GET" and url.endswith("/api/widgetTypes"):
             return _mock_response(
                 200,
                 {

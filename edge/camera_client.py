@@ -52,14 +52,31 @@ def _load_frame_bytes(image_path: Path | None, room_id: str, student_hint: str) 
     return generate_sample_frame(room_id=room_id, label=student_hint)
 
 
-def _wait_for_result(consumer: Consumer, timeout_sec: float) -> tuple[bytes, dict[str, str]]:
-    """Chờ nhận ảnh đã đóng dấu và header kết quả từ topic receive_result."""
+def _wait_for_assignment(consumer: Consumer, timeout_sec: float = 10.0) -> None:
+    """Chờ Kafka broker gán xong partition cho consumer trước khi gửi frame."""
+    deadline = time.monotonic() + max(1.0, float(timeout_sec))
+    while time.monotonic() < deadline:
+        consumer.poll(timeout=0.3)
+        if consumer.assignment():
+            return
+
+
+def _wait_for_result(
+    consumer: Consumer,
+    timeout_sec: float,
+    expected_request_id: str = "",
+) -> tuple[bytes, dict[str, str]]:
+    """Chờ nhận ảnh đã đóng dấu và header kết quả khớp request_id từ receive_result."""
     deadline = time.monotonic() + max(1.0, float(timeout_sec))
     while time.monotonic() < deadline:
         msg = consumer.poll(timeout=0.5)
         if msg is None or msg.error():
             continue
-        return (msg.value() or b""), _decode_headers(msg.headers())
+        headers = _decode_headers(msg.headers())
+        got_id = headers.get("request_id", "")
+        if expected_request_id and got_id and got_id != expected_request_id:
+            continue
+        return (msg.value() or b""), headers
     raise TimeoutError(f"Không nhận được kết quả từ {TOPIC_RECEIVE_RESULT} sau {timeout_sec}s.")
 
 
@@ -79,13 +96,21 @@ def _send_and_receive_once(
 ) -> dict[str, str]:
     """Gửi một khung hình vào send_image, chờ nhận receive_result và lưu ảnh phản hồi."""
     frame_bytes = _load_frame_bytes(image_path, room_id, student_hint)
-    headers = [("room_id", room_id.encode("utf-8"))]
+    request_id = uuid.uuid4().hex[:12]
+    headers = [
+        ("room_id", room_id.encode("utf-8")),
+        ("request_id", request_id.encode("utf-8")),
+    ]
     if student_hint:
         headers.append(("student_hint", student_hint.encode("utf-8")))
     producer.produce(TOPIC_SEND_IMAGE, value=frame_bytes, headers=headers)
     producer.flush(timeout=10)
 
-    annotated_bytes, reply_headers = _wait_for_result(consumer, timeout_sec=timeout_sec)
+    annotated_bytes, reply_headers = _wait_for_result(
+        consumer,
+        timeout_sec=timeout_sec,
+        expected_request_id=request_id,
+    )
     out_image.parent.mkdir(parents=True, exist_ok=True)
     out_image.write_bytes(annotated_bytes)
     print(
@@ -126,7 +151,7 @@ def run_camera_client(
     consumer.subscribe([TOPIC_RECEIVE_RESULT])
     results: list[dict[str, str]] = []
     try:
-        consumer.poll(timeout=1.0)
+        _wait_for_assignment(consumer, timeout_sec=10.0)
         for idx in range(max(1, int(rounds))):
             room_id = rooms[idx % len(rooms)]
             hint = students[idx % len(students)] if students else ""

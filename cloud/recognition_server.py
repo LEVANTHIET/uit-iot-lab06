@@ -2,6 +2,7 @@
 
 import argparse
 from pathlib import Path
+import time
 from typing import Any
 
 from confluent_kafka import Consumer, Producer
@@ -99,6 +100,8 @@ class AttendanceProcessor:
             "confidence": f"{event.confidence:.4f}",
             "stored": "true" if stored else "false",
         }
+        if hdrs.get("request_id"):
+            reply_headers["request_id"] = hdrs["request_id"]
         return {
             "event": event,
             "stored": stored,
@@ -140,6 +143,15 @@ def _handle_kafka_record(
     )
 
 
+def _wait_for_assignment(consumer: Consumer, timeout_sec: float = 10.0) -> None:
+    """Chờ Kafka broker gán partition cho consumer trước khi bắt đầu nhận frame."""
+    deadline = time.monotonic() + max(1.0, float(timeout_sec))
+    while time.monotonic() < deadline:
+        consumer.poll(timeout=0.3)
+        if consumer.assignment():
+            return
+
+
 def run_kafka_server(
     bootstrap_servers: str,
     processor: AttendanceProcessor,
@@ -163,6 +175,8 @@ def run_kafka_server(
     consumer.subscribe([TOPIC_SEND_IMAGE])
     processed = 0
     try:
+        _wait_for_assignment(consumer, timeout_sec=10.0)
+        print("[SERVER] Đã sẵn sàng lắng nghe topic send_image", flush=True)
         while max_messages <= 0 or processed < max_messages:
             msg = consumer.poll(timeout=1.0)
             if msg is None or msg.error():

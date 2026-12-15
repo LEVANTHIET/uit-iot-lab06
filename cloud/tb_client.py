@@ -162,16 +162,17 @@ class ThingsBoardClient:
                 "startTs": int(start_ts),
                 "endTs": int(end_ts),
                 "limit": int(limit),
+                "agg": "NONE",
             },
         )
         return dict(response.json())
 
-    def list_widget_types(self, page_size: int = 200) -> list[dict[str, Any]]:
+    def list_widget_types(self, page_size: int = 1000) -> list[dict[str, Any]]:
         """Lấy danh sách các Widget Type hiện có trên ThingsBoard."""
         response = self._request(
             "GET",
-            "/api/widgetTypesInfos",
-            params={"pageSize": int(page_size), "page": 0, "tenantOnly": "false"},
+            "/api/widgetTypes",
+            params={"pageSize": int(page_size), "page": 0},
         )
         body = response.json()
         if isinstance(body, list):
@@ -180,11 +181,7 @@ class ThingsBoardClient:
 
     def _find_widgets_bundle(self, alias: str, title: str) -> dict[str, Any] | None:
         """Tìm Widget Bundle hiện có theo alias hoặc title."""
-        response = self._request(
-            "GET",
-            "/api/widgetsBundles",
-            params={"pageSize": 200, "page": 0},
-        )
+        response = self._request("GET", "/api/widgetsBundles")
         body = response.json()
         items = body if isinstance(body, list) else body.get("data", [])
         for item in items:
@@ -206,12 +203,19 @@ class ThingsBoardClient:
 
     def _find_widget_type(self, fqn: str, name: str) -> dict[str, Any] | None:
         """Tìm Widget Type thuộc tenant hiện tại theo fqn hoặc name."""
-        for item in self.list_widget_types():
+        response = self._request(
+            "GET",
+            "/api/widgetTypes",
+            params={"pageSize": 100, "page": 0, "tenantOnly": "true"},
+        )
+        body = response.json()
+        items = body if isinstance(body, list) else body.get("data", [])
+        for item in items:
             item_fqn = str(item.get("fqn", ""))
             if fqn and (item_fqn == fqn or item_fqn.endswith(f".{fqn}")):
-                return item
+                return dict(item)
             if name and item.get("name") == name:
-                return item
+                return dict(item)
         return None
 
     def ensure_widget_type(self, widget_payload: dict[str, Any]) -> dict[str, Any]:
