@@ -22,6 +22,20 @@ class RosterConfig:
     default_cooldown_sec: int
     rooms: tuple[RoomSpec, ...]
     students: tuple[str, ...]
+    label_map: tuple[tuple[str, str], ...] = ()
+
+    def label_map_dict(self) -> dict[str, str]:
+        """Trả về ánh xạ nhãn mô hình sang tên sinh viên chuẩn dưới dạng dict."""
+        return dict(self.label_map)
+
+    def resolve_student_label(self, raw_label: str | None) -> str:
+        """Ánh xạ nhãn thô không phân biệt hoa thường sang tên hiển thị có dấu."""
+        if raw_label is None:
+            return ""
+        cleaned = str(raw_label).strip()
+        if not cleaned:
+            return ""
+        return self.label_map_dict().get(cleaned.lower(), cleaned)
 
     def room_ids(self) -> tuple[str, ...]:
         """Trả về danh sách mã phòng hiện có theo thứ tự cấu hình."""
@@ -95,6 +109,21 @@ def _parse_students(raw_students: Any) -> tuple[str, ...]:
     return tuple(cleaned)
 
 
+def _parse_label_map(raw_map: Any) -> tuple[tuple[str, str], ...]:
+    """Chuẩn hóa bảng ánh xạ nhãn mô hình sang tên hiển thị có dấu."""
+    if raw_map is None:
+        return ()
+    if not isinstance(raw_map, dict):
+        raise ValueError("Trường 'label_map' trong roster.json phải là đối tượng JSON.")
+    pairs: list[tuple[str, str]] = []
+    for raw_key, raw_val in raw_map.items():
+        key = str(raw_key).strip().lower()
+        val = str(raw_val).strip()
+        if key and val:
+            pairs.append((key, val))
+    return tuple(pairs)
+
+
 def load_roster(path: Path | None = None) -> RosterConfig:
     """Đọc và kiểm tra tệp cấu hình JSON chứa danh sách Phòng học và Sinh viên."""
     target = path or DEFAULT_ROSTER_PATH
@@ -111,9 +140,11 @@ def load_roster(path: Path | None = None) -> RosterConfig:
     rooms = [_parse_room_item(item) for item in raw_rooms]
     _validate_unique_rooms(rooms)
     students = _parse_students(data.get("students", []))
+    label_map = _parse_label_map(data.get("label_map"))
     return RosterConfig(
         device_type=device_type,
         default_cooldown_sec=cooldown_sec,
         rooms=tuple(rooms),
         students=students,
+        label_map=label_map,
     )

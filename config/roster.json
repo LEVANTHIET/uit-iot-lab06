@@ -25,9 +25,13 @@
     }
   ],
   "students": [
-    "Le Van Thiet",
-    "Nguyen Van An",
-    "Tran Thi Binh",
-    "Pham Minh Khoa"
-  ]
+    "Hồ Hoàng Tiến",
+    "Lê Văn Thiết",
+    "Nguyễn Võ Minh Trí"
+  ],
+  "label_map": {
+    "hohoangtien": "Hồ Hoàng Tiến",
+    "levanthiet": "Lê Văn Thiết",
+    "nguyenvominhtri": "Nguyễn Võ Minh Trí"
+  }
 }

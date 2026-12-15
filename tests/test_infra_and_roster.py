@@ -70,7 +70,14 @@ class TestRosterConfig(unittest.TestCase):
         self.assertEqual(roster.device_type, DEVICE_TYPE_ATTENDANCE_ROOM)
         self.assertEqual(roster.default_cooldown_sec, DEFAULT_COOLDOWN_SEC)
         self.assertEqual(roster.room_ids(), ("Room-C101", "Room-C102", "Room-E301"))
-        self.assertGreaterEqual(len(roster.students), 4)
+        self.assertEqual(
+            roster.students,
+            ("Hồ Hoàng Tiến", "Lê Văn Thiết", "Nguyễn Võ Minh Trí"),
+        )
+        self.assertEqual(roster.resolve_student_label("levanthiet"), "Lê Văn Thiết")
+        self.assertEqual(roster.resolve_student_label("HOHOANGTIEN"), "Hồ Hoàng Tiến")
+        self.assertEqual(roster.resolve_student_label("nguyenvominhtri"), "Nguyễn Võ Minh Trí")
+        self.assertEqual(roster.resolve_student_label("Unknown"), "Unknown")
         self.assertEqual(roster.resolve_room(None).room_id, "Room-C101")
         self.assertEqual(roster.resolve_room("Room-Unknown").room_id, "Room-C101")
         self.assertEqual(roster.resolve_room("Room-E301").room_id, "Room-E301")
