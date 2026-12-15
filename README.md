@@ -26,10 +26,10 @@ Dự án thực hành môn **Công nghệ Internet of Things Hiện đại (UIT 
 - `config/roster.json`: Danh sách Phòng học, Sinh viên tiếng Việt có dấu và `label_map` ánh xạ nhãn AI.
 - `common/`: Hằng số topic Kafka, khóa Telemetry và bộ nạp kiểm tra `roster.py`.
 - `core/`: Chuẩn hóa thời gian, Cooldown 30s, gom bản ghi lưu trữ, lọc/xuất CSV & Excel (`.xlsx`), MTCNN (`mtcnn_nets.py`, `mtcnn_detect.py`) và engine nhận diện (`MockRecognizer` + `FacenetRecognizer`).
-- `scripts/`: Trình kiểm định `agy-verify.ps1` và tiện ích `setup_lab5_assets.py` trích xuất model + ảnh mẫu từ gói Lab 05.
+- `scripts/`: Trình kiểm định `agy-verify.ps1`, `setup_lab5_assets.py` (trích xuất model/ảnh Lab 05) và `start_lan_kafka.ps1` (tự nhận diện IP Wi-Fi/Hotspot cho Kafka Dual-Listener).
 - `dashboard/`: Custom Widget (`HTML/CSS/JS`) và bộ đóng gói Widget Bundle + Dashboard JSON cho ThingsBoard CE.
-- `cloud/`: REST/Telemetry Client gọi ThingsBoard, `provision.py` khởi tạo tự động, `recognition_server.py` và `export_cli.py`.
-- `edge/`: Trình kiểm tra Kafka `kafka_smoke.py` và thiết bị camera `camera_client.py`.
+- `cloud/`: REST/Telemetry Client gọi ThingsBoard, `provision.py` khởi tạo tự động, `recognition_server.py`, `cleanup_records.py` (dọn bản ghi ngoài danh sách) và `export_cli.py`.
+- `edge/`: Trình kiểm tra Kafka `kafka_smoke.py`, thu hình USB Camera `usb_camera.py`, thiết bị `camera_client.py` và danh sách gói gọn nhẹ cho Raspberry Pi `requirements-pi.txt`.
 - `tests/`: Bộ kiểm thử đơn vị và Property-based Testing (`unittest` + `hypothesis`).
 
 ---
@@ -109,11 +109,44 @@ Dự án đã tích hợp sẵn toàn bộ các thư viện AI trong `requiremen
    ```powershell
    python -m edge.camera_client --bootstrap 127.0.0.1:9092 --rooms "Room-C101,Room-C102,Room-E301" --images samples/faces/raw --max-dim 800 --interval 1.0 --timeout 90 --out-image exports/latest_facenet_result.jpg
    ```
-   - Kết quả kiểm thử thực tế với ảnh gốc 3 thành viên cho độ tin cậy `98.8% – 99.4%` (`VERIFIED`), tự động chống ghi trùng trong cửa sổ 30 giây và hiển thị tiếng Việt có dấu trực tiếp trên Custom Widget ThingsBoard.
+   - Kết quả kiểm thử thực tế với ảnh gốc 3 thành viên cho độ tin cậy `98.8% – 99.6%` (`VERIFIED`), tự động chống ghi trùng trong cửa sổ 30 giây và hiển thị tiếng Việt có dấu trực tiếp trên Custom Widget ThingsBoard.
 
 ---
 
-## 6. Chạy chốt kiểm định chất lượng (Trust Pyramid)
+## 6. Triển khai với Raspberry Pi 4 + USB Camera qua Hotspot Điện thoại
+
+Hệ thống sử dụng kiến trúc **Kafka Dual-Listener**: Server trên PC luôn nối ổn định vào cổng nội bộ `127.0.0.1:29092`, còn Raspberry Pi 4 nối vào cổng `9092` theo IP Wi-Fi/Hotspot do điện thoại cấp cho PC (không cần hardcode IP Hotspot vào cấu hình).
+
+1. **Chuẩn bị trước trên Raspberry Pi 4** (cài 1 lần khi có mạng):
+   ```bash
+   python3 -m pip install -r edge/requirements-pi.txt
+   ```
+2. **Bật Hotspot điện thoại & kết nối cả PC và Raspberry Pi 4**:
+   - Khuyến nghị giữ băng tần `2.4 GHz / Maximize Compatibility` trên điện thoại để Raspberry Pi 4 bắt sóng ổn định.
+   - Mở Windows Firewall cổng TCP `9092` trên PC (chạy 1 lần bằng PowerShell Admin):
+     ```powershell
+     New-NetFirewallRule -DisplayName "UIT Lab06 Kafka 9092" -Direction Inbound -Protocol TCP -LocalPort 9092 -Action Allow
+     ```
+3. **Trên máy PC — tự động bắt IP Hotspot & khởi chạy Kafka + Server**:
+   ```powershell
+   .\scripts\start_lan_kafka.ps1
+   python -m cloud.recognition_server --bootstrap 127.0.0.1:29092 --tb-url http://localhost:9090 --mode facenet --cooldown 30
+   ```
+   *(Script `start_lan_kafka.ps1` sẽ tự động đọc IPv4 trên card Wi-Fi đang kết nối Hotspot, cấu hình lại Kafka và in sẵn câu lệnh có chứa IP để copy sang Raspberry Pi 4).*
+4. **Trên Raspberry Pi 4 (qua SSH/PuTTY, cắm USB Camera vào cổng USB)**:
+   ```bash
+   python3 -m edge.camera_client --bootstrap <IP_HOTSPOT_PC>:9092 --use-camera --interactive --rooms Room-C101
+   ```
+   - Nhấn `[Enter]` để chụp khung hình từ USB Camera (tự xả 5 frame đệm cũ, thu nhỏ `<= 800px` ~70 KB), gửi qua Hotspot tới PC nhận diện và hiển thị tên sinh viên + độ trễ khứ hồi (`RTT ms`) ngay trên terminal Pi. Gõ `q` để thoát.
+
+### Dọn bản ghi cũ ngoài danh sách `roster.json` trên ThingsBoard
+```powershell
+python -m cloud.cleanup_records --url http://localhost:9090
+```
+
+---
+
+## 7. Chạy chốt kiểm định chất lượng (Trust Pyramid)
 ```powershell
 ./verify.ps1
 ```
