@@ -1,0 +1,160 @@
+"""Kiểm thử ranh giới kiến trúc edge/, nhận diện ảnh và pipeline AttendanceProcessor."""
+
+import io
+from pathlib import Path
+import re
+import unittest
+from unittest.mock import MagicMock
+
+from PIL import Image
+
+from cloud.recognition_server import AttendanceProcessor
+from cloud.tb_client import ThingsBoardClient
+from common.constants import STATUS_VERIFIED, UNKNOWN_STUDENT
+from common.roster import load_roster
+from core.recognizer import MockRecognizer, annotate_image
+from edge.camera_client import generate_sample_frame
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+EDGE_DIR = PROJECT_ROOT / "edge"
+IMPORT_PATTERN = re.compile(r"^\s*(?:from\s+([a-zA-Z0-9_\.]+)\s+import|import\s+([a-zA-Z0-9_\.]+))")
+
+
+def _extract_root_imports(py_file: Path) -> set[str]:
+    """Quét các dòng import tĩnh để lấy tập tên package gốc trong tệp Python."""
+    roots: set[str] = set()
+    for line in py_file.read_text(encoding="utf-8").splitlines():
+        match = IMPORT_PATTERN.match(line)
+        if match:
+            module_name = match.group(1) or match.group(2)
+            roots.add(module_name.split(".")[0])
+    return roots
+
+
+def _assert_valid_jpeg(test_case: unittest.TestCase, data: bytes) -> None:
+    """Xác minh bytes đầu ra là ảnh JPEG hợp lệ đọc được bằng Pillow."""
+    test_case.assertGreater(len(data), 100)
+    with Image.open(io.BytesIO(data)) as img:
+        test_case.assertEqual(img.format, "JPEG")
+        test_case.assertGreater(img.width, 0)
+        test_case.assertGreater(img.height, 0)
+
+
+class TestArchitectureBoundaryAndMedia(unittest.TestCase):
+    """Kiểm chứng ranh giới thư mục edge/ và các hàm sinh/nhận diện/đóng dấu ảnh."""
+
+    def test_edge_never_imports_cloud_or_dashboard(self) -> None:
+        edge_files = list(EDGE_DIR.glob("*.py"))
+        self.assertGreaterEqual(len(edge_files), 2)
+        for py_file in edge_files:
+            imports = _extract_root_imports(py_file)
+            self.assertNotIn("cloud", imports, f"{py_file.name} vi phạm import cloud")
+            self.assertNotIn("dashboard", imports, f"{py_file.name} vi phạm import dashboard")
+
+    def test_generate_sample_frame_and_annotate_image(self) -> None:
+        frame = generate_sample_frame("Room-C101", label="Le Van Thiet")
+        _assert_valid_jpeg(self, frame)
+        annotated = annotate_image(frame, "Room-C101 | Le Van Thiet | 10:15:30 15/12/2026")
+        _assert_valid_jpeg(self, annotated)
+
+    def test_mock_recognizer_and_corrupted_bytes_rejected(self) -> None:
+        frame = generate_sample_frame("Room-C101")
+        recognizer = MockRecognizer(["Le Van Thiet", "Nguyen Van An"], unknown_every=3)
+
+        hinted = recognizer.recognize(frame, student_hint="Tran Thi Binh")
+        self.assertEqual(hinted.student_name, "Tran Thi Binh")
+        self.assertGreater(hinted.confidence, 0.8)
+
+        r1 = recognizer.recognize(frame)
+        r2 = recognizer.recognize(frame)
+        r3 = recognizer.recognize(frame)
+        self.assertEqual(r1.student_name, "Le Van Thiet")
+        self.assertEqual(r2.student_name, "Nguyen Van An")
+        self.assertEqual(r3.student_name, UNKNOWN_STUDENT)
+
+        with self.assertRaises(ValueError):
+            recognizer.recognize(b"not-a-valid-jpeg")
+        with self.assertRaises(ValueError):
+            annotate_image(b"", "label")
+
+
+class TestAttendanceProcessorPipeline(unittest.TestCase):
+    """Kiểm chứng luồng xử lý AttendanceProcessor kết hợp cooldown 30s và ThingsBoard."""
+
+    def setUp(self) -> None:
+        self.roster = load_roster()
+        self.tb_client = MagicMock(spec=ThingsBoardClient)
+        self.recognizer = MockRecognizer(self.roster.students)
+        self.processor = AttendanceProcessor(
+            roster=self.roster,
+            recognizer=self.recognizer,
+            tb_client=self.tb_client,
+            cooldown_sec=30.0,
+        )
+        self.frame = generate_sample_frame("Room-C101")
+
+    def test_process_with_room_header_and_fallback_room(self) -> None:
+        base_ts = 1797304530000
+        res1 = self.processor.process_message(
+            self.frame,
+            headers={"room_id": "Room-E301", "student_hint": "Le Van Thiet"},
+            ts_ms=base_ts,
+        )
+        self.assertTrue(res1["stored"])
+        self.assertEqual(res1["event"].room_id, "Room-E301")
+        self.assertEqual(res1["event"].status, STATUS_VERIFIED)
+        self.assertEqual(res1["reply_headers"]["stored"], "true")
+        _assert_valid_jpeg(self, res1["annotated_image"])
+
+        res_fallback = self.processor.process_message(
+            self.frame,
+            headers={"student_hint": "Nguyen Van An"},
+            ts_ms=base_ts + 1000,
+        )
+        self.assertTrue(res_fallback["stored"])
+        self.assertEqual(res_fallback["event"].room_id, "Room-C101")
+        self.assertEqual(self.tb_client.send_telemetry.call_count, 2)
+
+    def test_deduplication_blocks_within_30s_and_allows_other_room_student_or_after_30s(self) -> None:
+        base_ts = 1797304530000
+        first = self.processor.process_message(
+            self.frame,
+            headers={"room_id": "Room-C101", "student_hint": "Le Van Thiet"},
+            ts_ms=base_ts,
+        )
+        self.assertTrue(first["stored"])
+
+        dup = self.processor.process_message(
+            self.frame,
+            headers={"room_id": "Room-C101", "student_hint": "Le Van Thiet"},
+            ts_ms=base_ts + 15000,
+        )
+        self.assertFalse(dup["stored"])
+        self.assertEqual(dup["reply_headers"]["stored"], "false")
+        self.assertEqual(self.tb_client.send_telemetry.call_count, 1)
+
+        other_room = self.processor.process_message(
+            self.frame,
+            headers={"room_id": "Room-C102", "student_hint": "Le Van Thiet"},
+            ts_ms=base_ts + 16000,
+        )
+        self.assertTrue(other_room["stored"])
+
+        other_student = self.processor.process_message(
+            self.frame,
+            headers={"room_id": "Room-C101", "student_hint": "Tran Thi Binh"},
+            ts_ms=base_ts + 17000,
+        )
+        self.assertTrue(other_student["stored"])
+
+        after_cooldown = self.processor.process_message(
+            self.frame,
+            headers={"room_id": "Room-C101", "student_hint": "Le Van Thiet"},
+            ts_ms=base_ts + 30000,
+        )
+        self.assertTrue(after_cooldown["stored"])
+        self.assertEqual(self.tb_client.send_telemetry.call_count, 4)
+
+
+if __name__ == "__main__":
+    unittest.main()
