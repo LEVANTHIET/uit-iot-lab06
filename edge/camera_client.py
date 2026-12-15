@@ -8,7 +8,7 @@ import time
 import uuid
 
 from confluent_kafka import Consumer, Producer
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 
 from common.constants import (
     DEFAULT_KAFKA_BOOTSTRAP,
@@ -17,6 +17,8 @@ from common.constants import (
 )
 from common.roster import load_roster
 
+IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png")
+
 
 def generate_sample_frame(room_id: str, label: str = "") -> bytes:
     """Tạo ảnh JPEG mẫu kích thước 320x240 để phục vụ kiểm thử và demo không cần webcam."""
@@ -24,13 +26,43 @@ def generate_sample_frame(room_id: str, label: str = "") -> bytes:
     draw = ImageDraw.Draw(image)
     draw.rectangle([(20, 20), (300, 220)], outline=(56, 189, 248), width=3)
     draw.ellipse([(115, 55), (205, 145)], outline=(248, 250, 252), width=2)
-    caption = f"ROOM: {room_id}"
-    draw.text((34, 165), caption, fill=(248, 250, 252))
+    draw.text((34, 165), f"ROOM: {room_id}", fill=(248, 250, 252))
     if label:
         draw.text((34, 188), f"HINT: {label}", fill=(148, 163, 184))
     buffer = io.BytesIO()
     image.save(buffer, format="JPEG", quality=90)
     return buffer.getvalue()
+
+
+def prepare_image_bytes(image_path: Path, max_dim: int = 800) -> bytes:
+    """Đọc ảnh từ đĩa, xoay đúng chiều EXIF và thu nhỏ cạnh dài về max_dim trước khi gửi."""
+    with Image.open(image_path) as raw_img:
+        oriented = ImageOps.exif_transpose(raw_img).convert("RGB")
+        if max_dim > 0 and max(oriented.size) > max_dim:
+            oriented.thumbnail((max_dim, max_dim))
+        buffer = io.BytesIO()
+        oriented.save(buffer, format="JPEG", quality=90)
+        return buffer.getvalue()
+
+
+def _collect_target_images(target: Path) -> list[Path]:
+    """Thu thập ảnh từ một tệp đơn hoặc thư mục sắp xếp theo tên."""
+    if target.is_file():
+        return [target]
+    if target.is_dir():
+        files = [p for p in target.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTENSIONS]
+        return sorted(files, key=lambda item: item.name.lower())
+    return []
+
+
+def resolve_image_paths(image_arg: str | None, images_arg: str = "") -> list[Path]:
+    """Phân giải danh sách đường dẫn ảnh từ --image và --images."""
+    resolved: list[Path] = []
+    if image_arg:
+        resolved.extend(_collect_target_images(Path(image_arg)))
+    for token in _parse_csv_list(images_arg):
+        resolved.extend(_collect_target_images(Path(token)))
+    return resolved
 
 
 def _decode_headers(raw_headers: list[tuple[str, bytes | str | None]] | None) -> dict[str, str]:
@@ -45,10 +77,15 @@ def _decode_headers(raw_headers: list[tuple[str, bytes | str | None]] | None) ->
     return result
 
 
-def _load_frame_bytes(image_path: Path | None, room_id: str, student_hint: str) -> bytes:
-    """Đọc ảnh từ tệp chỉ định hoặc tự sinh khung hình mẫu JPEG."""
+def _load_frame_bytes(
+    image_path: Path | None,
+    room_id: str,
+    student_hint: str,
+    max_dim: int = 800,
+) -> bytes:
+    """Đọc và chuẩn hóa ảnh từ tệp chỉ định hoặc tự sinh khung hình mẫu JPEG."""
     if image_path is not None and image_path.is_file():
-        return image_path.read_bytes()
+        return prepare_image_bytes(image_path, max_dim=max_dim)
     return generate_sample_frame(room_id=room_id, label=student_hint)
 
 
@@ -93,9 +130,10 @@ def _send_and_receive_once(
     image_path: Path | None,
     out_image: Path,
     timeout_sec: float,
+    max_dim: int = 800,
 ) -> dict[str, str]:
     """Gửi một khung hình vào send_image, chờ nhận receive_result và lưu ảnh phản hồi."""
-    frame_bytes = _load_frame_bytes(image_path, room_id, student_hint)
+    frame_bytes = _load_frame_bytes(image_path, room_id, student_hint, max_dim=max_dim)
     request_id = uuid.uuid4().hex[:12]
     headers = [
         ("room_id", room_id.encode("utf-8")),
@@ -130,10 +168,13 @@ def run_camera_client(
     rounds: int = 1,
     interval_sec: float = 0.0,
     image_path: Path | None = None,
+    image_paths: Sequence[Path] = (),
     out_image: Path = Path("exports/latest_result.jpg"),
     timeout_sec: float = 15.0,
+    max_dim: int = 800,
 ) -> list[dict[str, str]]:
-    """Chạy chu kỳ gửi ảnh điểm danh theo danh sách phòng/sinh viên và thu nhận kết quả."""
+    """Chạy chu kỳ gửi ảnh điểm danh theo danh sách phòng/ảnh và thu nhận kết quả."""
+    active_paths = list(image_paths) or ([image_path] if image_path else [])
     group_id = f"uit-lab06-camera-client-{uuid.uuid4().hex[:8]}"
     consumer = Consumer(
         {
@@ -142,12 +183,7 @@ def run_camera_client(
             "auto.offset.reset": "latest",
         }
     )
-    producer = Producer(
-        {
-            "bootstrap.servers": bootstrap_servers,
-            "message.max.bytes": 10485760,
-        }
-    )
+    producer = Producer({"bootstrap.servers": bootstrap_servers, "message.max.bytes": 10485760})
     consumer.subscribe([TOPIC_RECEIVE_RESULT])
     results: list[dict[str, str]] = []
     try:
@@ -155,14 +191,16 @@ def run_camera_client(
         for idx in range(max(1, int(rounds))):
             room_id = rooms[idx % len(rooms)]
             hint = students[idx % len(students)] if students else ""
+            current_img = active_paths[idx % len(active_paths)] if active_paths else None
             reply = _send_and_receive_once(
                 producer=producer,
                 consumer=consumer,
                 room_id=room_id,
                 student_hint=hint,
-                image_path=image_path,
+                image_path=current_img,
                 out_image=out_image,
                 timeout_sec=timeout_sec,
+                max_dim=max_dim,
             )
             results.append(reply)
             if interval_sec > 0 and idx + 1 < rounds:
@@ -179,9 +217,11 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--roster", default=None, help="Đường dẫn tệp roster.json")
     parser.add_argument("--rooms", default="", help="Danh sách mã phòng cách nhau bởi dấu phẩy")
     parser.add_argument("--students", default="", help="Danh sách gợi ý sinh viên cách nhau bởi dấu phẩy")
-    parser.add_argument("--image", default=None, help="Đường dẫn tệp ảnh JPEG đầu vào")
+    parser.add_argument("--image", default=None, help="Đường dẫn tệp ảnh JPEG/PNG đầu vào")
+    parser.add_argument("--images", default="", help="Danh sách ảnh hoặc thư mục ảnh cách nhau bởi dấu phẩy")
+    parser.add_argument("--max-dim", type=int, default=800, help="Giới hạn cạnh dài ảnh gửi đi (pixel)")
     parser.add_argument("--out-image", default="exports/latest_result.jpg", help="Tệp lưu ảnh kết quả")
-    parser.add_argument("--rounds", type=int, default=1, help="Số lượt gửi ảnh")
+    parser.add_argument("--rounds", type=int, default=0, help="Số lượt gửi ảnh (0 = tự khớp số ảnh)")
     parser.add_argument("--interval", type=float, default=0.0, help="Khoảng nghỉ giữa các lượt (giây)")
     parser.add_argument("--timeout", type=float, default=15.0, help="Thời gian chờ phản hồi (giây)")
     return parser
@@ -193,15 +233,18 @@ def main() -> None:
     roster = load_roster(Path(args.roster)) if args.roster else load_roster()
     rooms = _parse_csv_list(args.rooms) or list(roster.room_ids())
     students = _parse_csv_list(args.students)
+    image_paths = resolve_image_paths(args.image, args.images)
+    rounds = args.rounds if args.rounds > 0 else max(1, len(image_paths))
     run_camera_client(
         bootstrap_servers=args.bootstrap,
         rooms=rooms,
         students=students,
-        rounds=args.rounds,
+        rounds=rounds,
         interval_sec=args.interval,
-        image_path=Path(args.image) if args.image else None,
+        image_paths=image_paths,
         out_image=Path(args.out_image),
         timeout_sec=args.timeout,
+        max_dim=args.max_dim,
     )
 
 

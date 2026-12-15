@@ -117,6 +117,7 @@ def _create_recognizer(args: argparse.Namespace, roster: RosterConfig) -> Any:
             model_pb_path=Path(args.model_pb),
             classifier_pkl_path=Path(args.classifier_pkl),
             align_dir=Path(args.align_dir),
+            label_map=roster.label_map_dict(),
         )
     return MockRecognizer(roster.students)
 

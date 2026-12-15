@@ -3,6 +3,7 @@
 import io
 from pathlib import Path
 import re
+import tempfile
 import unittest
 from unittest.mock import MagicMock
 
@@ -13,7 +14,7 @@ from cloud.tb_client import ThingsBoardClient
 from common.constants import STATUS_VERIFIED, UNKNOWN_STUDENT
 from common.roster import load_roster
 from core.recognizer import MockRecognizer, annotate_image
-from edge.camera_client import generate_sample_frame
+from edge.camera_client import generate_sample_frame, prepare_image_bytes, resolve_image_paths
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 EDGE_DIR = PROJECT_ROOT / "edge"
@@ -76,6 +77,26 @@ class TestArchitectureBoundaryAndMedia(unittest.TestCase):
             recognizer.recognize(b"not-a-valid-jpeg")
         with self.assertRaises(ValueError):
             annotate_image(b"", "label")
+
+    def test_prepare_image_bytes_resizes_and_resolves_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            img_dir = Path(tmp) / "imgs"
+            img_dir.mkdir()
+            large_path = img_dir / "b_large.png"
+            small_path = img_dir / "a_small.jpg"
+            Image.new("RGB", (1600, 1200), (10, 20, 30)).save(large_path)
+            Image.new("RGB", (320, 240), (40, 50, 60)).save(small_path)
+
+            resolved_dir = resolve_image_paths(None, str(img_dir))
+            self.assertEqual([p.name for p in resolved_dir], ["a_small.jpg", "b_large.png"])
+
+            resolved_csv = resolve_image_paths(str(small_path), str(large_path))
+            self.assertEqual([p.name for p in resolved_csv], ["a_small.jpg", "b_large.png"])
+
+            resized_bytes = prepare_image_bytes(large_path, max_dim=800)
+            _assert_valid_jpeg(self, resized_bytes)
+            with Image.open(io.BytesIO(resized_bytes)) as img:
+                self.assertLessEqual(max(img.size), 800)
 
 
 class TestAttendanceProcessorPipeline(unittest.TestCase):
