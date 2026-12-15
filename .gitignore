@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.hypothesis/
+.ruff_cache/
+exports/*.csv
+exports/*.xls
+exports/*.xlsx
+exports/*.png
+exports/*.jpg
+!exports/.gitkeep

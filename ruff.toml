@@ -1,0 +1,9 @@
+line-length = 100
+target-version = "py311"
+
+[lint]
+select = ["E", "F", "C901", "ERA", "PTH", "S", "B"]
+ignore = ["S101"]
+
+[lint.mccabe]
+max-complexity = 10
