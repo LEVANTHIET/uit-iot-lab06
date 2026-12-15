@@ -43,12 +43,12 @@ class TestAttendanceFormattingAndEvents(unittest.TestCase):
         self.assertEqual(normalize_student_name("   "), UNKNOWN_STUDENT)
         self.assertEqual(normalize_student_name("unknown"), UNKNOWN_STUDENT)
         self.assertEqual(normalize_student_name("  UNKNOWN "), UNKNOWN_STUDENT)
-        self.assertEqual(normalize_student_name("  Le Van Thiet  "), "Le Van Thiet")
+        self.assertEqual(normalize_student_name("  Lê Văn Thiết  "), "Lê Văn Thiết")
 
     @given(confidence=st.floats(min_value=-10.0, max_value=10.0, allow_nan=False))
     def test_create_event_clamps_confidence_and_sets_status(self, confidence: float) -> None:
         ts_ms = 1797304530000
-        ev_valid = create_attendance_event("Room-C101", "Le Van Thiet", confidence, ts_ms=ts_ms)
+        ev_valid = create_attendance_event("Room-C101", "Lê Văn Thiết", confidence, ts_ms=ts_ms)
         self.assertEqual(ev_valid.status, STATUS_VERIFIED)
         self.assertGreaterEqual(ev_valid.confidence, 0.0)
         self.assertLessEqual(ev_valid.confidence, 1.0)
@@ -59,12 +59,12 @@ class TestAttendanceFormattingAndEvents(unittest.TestCase):
 
     def test_build_tb_telemetry_payload_locks_ts_and_keys(self) -> None:
         ts_ms = 1797304530000
-        event = create_attendance_event("Room-C102", "Nguyen Van An", 0.94567, ts_ms=ts_ms)
+        event = create_attendance_event("Room-C102", "Hồ Hoàng Tiến", 0.94567, ts_ms=ts_ms)
         payload = build_tb_telemetry_payload(event)
         self.assertEqual(payload["ts"], ts_ms)
         self.assertEqual(set(payload["values"].keys()), set(TELEMETRY_KEYS))
         self.assertEqual(payload["values"]["room_id"], "Room-C102")
-        self.assertEqual(payload["values"]["student_name"], "Nguyen Van An")
+        self.assertEqual(payload["values"]["student_name"], "Hồ Hoàng Tiến")
         self.assertEqual(payload["values"]["status"], STATUS_VERIFIED)
         self.assertAlmostEqual(payload["values"]["confidence"], 0.9457, places=4)
 
@@ -84,16 +84,16 @@ class TestAttendanceDeduplicator(unittest.TestCase):
         delta_long: int,
     ) -> None:
         dedup = AttendanceDeduplicator(cooldown_sec=30.0)
-        self.assertTrue(dedup.should_store("Room-C101", "Le Van Thiet", base_ts))
-        self.assertFalse(dedup.should_store("Room-C101", "Le Van Thiet", base_ts + delta_short))
-        self.assertTrue(dedup.should_store("Room-C101", "Le Van Thiet", base_ts + delta_long))
+        self.assertTrue(dedup.should_store("Room-C101", "Lê Văn Thiết", base_ts))
+        self.assertFalse(dedup.should_store("Room-C101", "Lê Văn Thiết", base_ts + delta_short))
+        self.assertTrue(dedup.should_store("Room-C101", "Lê Văn Thiết", base_ts + delta_long))
 
     def test_different_room_or_student_stored_immediately(self) -> None:
         dedup = AttendanceDeduplicator(cooldown_sec=30.0)
         base_ts = 1797304530000
-        self.assertTrue(dedup.should_store("Room-C101", "Le Van Thiet", base_ts))
-        self.assertTrue(dedup.should_store("Room-C102", "Le Van Thiet", base_ts + 1000))
-        self.assertTrue(dedup.should_store("Room-C101", "Tran Thi Binh", base_ts + 2000))
+        self.assertTrue(dedup.should_store("Room-C101", "Lê Văn Thiết", base_ts))
+        self.assertTrue(dedup.should_store("Room-C102", "Lê Văn Thiết", base_ts + 1000))
+        self.assertTrue(dedup.should_store("Room-C101", "Nguyễn Võ Minh Trí", base_ts + 2000))
 
     @given(
         base_ts=st.integers(min_value=1700000000000, max_value=1900000000000),

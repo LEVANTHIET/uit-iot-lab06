@@ -12,7 +12,7 @@ from common.constants import DEFAULT_KAFKA_BOOTSTRAP, TOPIC_TEST
 
 DEFAULT_SMOKE_PAYLOAD: dict[str, str] = {
     "ping": "uit-lab06",
-    "student": "Le Van Thiet",
+    "student": "Lê Văn Thiết",
 }
 
 

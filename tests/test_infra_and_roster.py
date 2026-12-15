@@ -102,14 +102,14 @@ class TestRosterConfig(unittest.TestCase):
                     "access_token": "LAB06_C105_KEY",
                 },
             ],
-            "students": ["Hoang Minh Duc", "Vo Thi Mai", "Hoang Minh Duc"],
+            "students": ["Hồ Hoàng Tiến", "Lê Văn Thiết", "Hồ Hoàng Tiến"],
         }
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = _write_temp_roster(Path(tmp), custom_data)
             roster = load_roster(cfg_path)
             self.assertEqual(roster.default_cooldown_sec, 45)
             self.assertEqual(roster.room_ids(), ("Room-B204", "Room-C105"))
-            self.assertEqual(roster.students, ("Hoang Minh Duc", "Vo Thi Mai"))
+            self.assertEqual(roster.students, ("Hồ Hoàng Tiến", "Lê Văn Thiết"))
             self.assertEqual(roster.resolve_room(None).room_id, "Room-B204")
 
     def test_reject_duplicate_room_id(self) -> None:
@@ -118,7 +118,7 @@ class TestRosterConfig(unittest.TestCase):
                 {"room_id": "Room-C101", "access_token": "KEY_1"},
                 {"room_id": "Room-C101", "access_token": "KEY_2"},
             ],
-            "students": ["Nguyen Van An"],
+            "students": ["Lê Văn Thiết"],
         }
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = _write_temp_roster(Path(tmp), bad_data)
@@ -131,7 +131,7 @@ class TestRosterConfig(unittest.TestCase):
                 {"room_id": "Room-C101", "access_token": "DUP_KEY"},
                 {"room_id": "Room-C102", "access_token": "DUP_KEY"},
             ],
-            "students": ["Nguyen Van An"],
+            "students": ["Hồ Hoàng Tiến"],
         }
         with tempfile.TemporaryDirectory() as tmp:
             cfg_path = _write_temp_roster(Path(tmp), bad_data)
@@ -139,7 +139,7 @@ class TestRosterConfig(unittest.TestCase):
                 load_roster(cfg_path)
 
     def test_reject_empty_rooms_or_students(self) -> None:
-        empty_rooms = {"rooms": [], "students": ["Nguyen Van An"]}
+        empty_rooms = {"rooms": [], "students": ["Nguyễn Võ Minh Trí"]}
         empty_students = {
             "rooms": [{"room_id": "Room-C101", "access_token": "KEY_1"}],
             "students": [],

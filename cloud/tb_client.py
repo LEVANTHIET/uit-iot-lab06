@@ -167,6 +167,27 @@ class ThingsBoardClient:
         )
         return dict(response.json())
 
+    def delete_device_timeseries_range(
+        self,
+        device_id: str,
+        keys: Sequence[str],
+        start_ts: int,
+        end_ts: int,
+        rewrite_latest: bool = True,
+    ) -> None:
+        """Xóa dữ liệu timeseries của thiết bị trong khoảng [start_ts, end_ts)."""
+        self._request(
+            "DELETE",
+            f"/api/plugins/telemetry/DEVICE/{device_id}/timeseries/delete",
+            params={
+                "keys": ",".join(keys),
+                "startTs": int(start_ts),
+                "endTs": int(end_ts),
+                "deleteAllDataForKeys": "false",
+                "rewriteLatestIfDeleted": "true" if rewrite_latest else "false",
+            },
+        )
+
     def list_widget_types(self, page_size: int = 1000) -> list[dict[str, Any]]:
         """Lấy danh sách các Widget Type hiện có trên ThingsBoard."""
         response = self._request(

@@ -48,7 +48,7 @@ def _sample_rows() -> list[StorageRow]:
             ts_ms=1797304400000,
             timestamp="10:13:20 15/12/2026",
             room_id="Room-E301",
-            student_name="Nguyễn Văn An",
+            student_name="Hồ Hoàng Tiến",
             confidence=0.89,
             status=STATUS_VERIFIED,
         ),
@@ -71,7 +71,7 @@ class TestAssembleAndFilterStorageRows(unittest.TestCase):
                 {"ts": ts_new, "value": "Room-C101"},
             ],
             "student_name": [
-                {"ts": ts_old, "value": "Le Van Thiet"},
+                {"ts": ts_old, "value": "Lê Văn Thiết"},
                 {"ts": ts_new, "value": "Unknown"},
             ],
             "confidence": [
@@ -89,20 +89,20 @@ class TestAssembleAndFilterStorageRows(unittest.TestCase):
         self.assertEqual(rows[0].student_name, UNKNOWN_STUDENT)
         self.assertEqual(rows[0].status, STATUS_UNKNOWN)
         self.assertEqual(rows[1].ts_ms, ts_old)
-        self.assertEqual(rows[1].student_name, "Le Van Thiet")
+        self.assertEqual(rows[1].student_name, "Lê Văn Thiết")
         self.assertAlmostEqual(rows[1].confidence, 0.95, places=2)
 
     def test_assemble_storage_rows_handles_missing_optional_keys(self) -> None:
         ts_val = 1797304530000
         payload = {
-            "student_name": [{"ts": ts_val, "value": "Tran Thi Binh"}],
+            "student_name": [{"ts": ts_val, "value": "Nguyễn Võ Minh Trí"}],
             "confidence": [{"ts": ts_val, "value": "not-a-number"}],
         }
         rows = assemble_storage_rows("dev-2", "Room-C102", payload)
         self.assertEqual(len(rows), 1)
         row = rows[0]
         self.assertEqual(row.room_id, "Room-C102")
-        self.assertEqual(row.student_name, "Tran Thi Binh")
+        self.assertEqual(row.student_name, "Nguyễn Võ Minh Trí")
         self.assertEqual(row.confidence, 0.0)
         self.assertEqual(row.status, STATUS_VERIFIED)
         self.assertRegex(row.timestamp, r"^\d{2}:\d{2}:\d{2} \d{2}/\d{2}/\d{4}$")
@@ -129,7 +129,7 @@ class TestAssembleAndFilterStorageRows(unittest.TestCase):
 
         by_query = filter_storage_rows(rows, query="e301")
         self.assertEqual(len(by_query), 1)
-        self.assertEqual(by_query[0].student_name, "Nguyễn Văn An")
+        self.assertEqual(by_query[0].student_name, "Hồ Hoàng Tiến")
 
 
 class TestExportReports(unittest.TestCase):

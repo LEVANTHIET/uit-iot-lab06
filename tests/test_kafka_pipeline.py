@@ -53,24 +53,24 @@ class TestArchitectureBoundaryAndMedia(unittest.TestCase):
             self.assertNotIn("dashboard", imports, f"{py_file.name} vi phạm import dashboard")
 
     def test_generate_sample_frame_and_annotate_image(self) -> None:
-        frame = generate_sample_frame("Room-C101", label="Le Van Thiet")
+        frame = generate_sample_frame("Room-C101", label="Lê Văn Thiết")
         _assert_valid_jpeg(self, frame)
-        annotated = annotate_image(frame, "Room-C101 | Le Van Thiet | 10:15:30 15/12/2026")
+        annotated = annotate_image(frame, "Room-C101 | Lê Văn Thiết | 10:15:30 15/12/2026")
         _assert_valid_jpeg(self, annotated)
 
     def test_mock_recognizer_and_corrupted_bytes_rejected(self) -> None:
         frame = generate_sample_frame("Room-C101")
-        recognizer = MockRecognizer(["Le Van Thiet", "Nguyen Van An"], unknown_every=3)
+        recognizer = MockRecognizer(["Lê Văn Thiết", "Hồ Hoàng Tiến"], unknown_every=3)
 
-        hinted = recognizer.recognize(frame, student_hint="Tran Thi Binh")
-        self.assertEqual(hinted.student_name, "Tran Thi Binh")
+        hinted = recognizer.recognize(frame, student_hint="Nguyễn Võ Minh Trí")
+        self.assertEqual(hinted.student_name, "Nguyễn Võ Minh Trí")
         self.assertGreater(hinted.confidence, 0.8)
 
         r1 = recognizer.recognize(frame)
         r2 = recognizer.recognize(frame)
         r3 = recognizer.recognize(frame)
-        self.assertEqual(r1.student_name, "Le Van Thiet")
-        self.assertEqual(r2.student_name, "Nguyen Van An")
+        self.assertEqual(r1.student_name, "Lê Văn Thiết")
+        self.assertEqual(r2.student_name, "Hồ Hoàng Tiến")
         self.assertEqual(r3.student_name, UNKNOWN_STUDENT)
 
         with self.assertRaises(ValueError):
@@ -118,7 +118,7 @@ class TestAttendanceProcessorPipeline(unittest.TestCase):
         base_ts = 1797304530000
         res1 = self.processor.process_message(
             self.frame,
-            headers={"room_id": "Room-E301", "student_hint": "Le Van Thiet"},
+            headers={"room_id": "Room-E301", "student_hint": "Lê Văn Thiết"},
             ts_ms=base_ts,
         )
         self.assertTrue(res1["stored"])
@@ -129,7 +129,7 @@ class TestAttendanceProcessorPipeline(unittest.TestCase):
 
         res_fallback = self.processor.process_message(
             self.frame,
-            headers={"student_hint": "Nguyen Van An"},
+            headers={"student_hint": "Hồ Hoàng Tiến"},
             ts_ms=base_ts + 1000,
         )
         self.assertTrue(res_fallback["stored"])
@@ -140,14 +140,14 @@ class TestAttendanceProcessorPipeline(unittest.TestCase):
         base_ts = 1797304530000
         first = self.processor.process_message(
             self.frame,
-            headers={"room_id": "Room-C101", "student_hint": "Le Van Thiet"},
+            headers={"room_id": "Room-C101", "student_hint": "Lê Văn Thiết"},
             ts_ms=base_ts,
         )
         self.assertTrue(first["stored"])
 
         dup = self.processor.process_message(
             self.frame,
-            headers={"room_id": "Room-C101", "student_hint": "Le Van Thiet"},
+            headers={"room_id": "Room-C101", "student_hint": "Lê Văn Thiết"},
             ts_ms=base_ts + 15000,
         )
         self.assertFalse(dup["stored"])
@@ -156,21 +156,21 @@ class TestAttendanceProcessorPipeline(unittest.TestCase):
 
         other_room = self.processor.process_message(
             self.frame,
-            headers={"room_id": "Room-C102", "student_hint": "Le Van Thiet"},
+            headers={"room_id": "Room-C102", "student_hint": "Lê Văn Thiết"},
             ts_ms=base_ts + 16000,
         )
         self.assertTrue(other_room["stored"])
 
         other_student = self.processor.process_message(
             self.frame,
-            headers={"room_id": "Room-C101", "student_hint": "Tran Thi Binh"},
+            headers={"room_id": "Room-C101", "student_hint": "Nguyễn Võ Minh Trí"},
             ts_ms=base_ts + 17000,
         )
         self.assertTrue(other_student["stored"])
 
         after_cooldown = self.processor.process_message(
             self.frame,
-            headers={"room_id": "Room-C101", "student_hint": "Le Van Thiet"},
+            headers={"room_id": "Room-C101", "student_hint": "Lê Văn Thiết"},
             ts_ms=base_ts + 30000,
         )
         self.assertTrue(after_cooldown["stored"])

@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 from openpyxl import load_workbook
 import requests
 
+from cloud.cleanup_records import prune_non_roster_records
 from cloud.export_cli import collect_and_export
 from cloud.provision import provision_all
 from cloud.tb_client import ThingsBoardClient
@@ -42,7 +43,7 @@ def _make_custom_roster(count: int) -> RosterConfig:
         device_type=DEVICE_TYPE_ATTENDANCE_ROOM,
         default_cooldown_sec=30,
         rooms=rooms,
-        students=("Le Van Thiet", "Nguyen Van An"),
+        students=("Hồ Hoàng Tiến", "Lê Văn Thiết", "Nguyễn Võ Minh Trí"),
     )
 
 
@@ -194,14 +195,14 @@ class TestCollectAndExportCli(unittest.TestCase):
             {
                 "timestamp": [{"ts": 1797304600000, "value": "10:16:40 15/12/2026"}],
                 "room_id": [{"ts": 1797304600000, "value": "Room-D101"}],
-                "student_name": [{"ts": 1797304600000, "value": "Le Van Thiet"}],
+                "student_name": [{"ts": 1797304600000, "value": "Lê Văn Thiết"}],
                 "confidence": [{"ts": 1797304600000, "value": "0.94"}],
                 "status": [{"ts": 1797304600000, "value": STATUS_VERIFIED}],
             },
             {
                 "timestamp": [{"ts": 1797304500000, "value": "10:15:00 15/12/2026"}],
                 "room_id": [{"ts": 1797304500000, "value": "Room-D102"}],
-                "student_name": [{"ts": 1797304500000, "value": "Nguyen Van An"}],
+                "student_name": [{"ts": 1797304500000, "value": "Hồ Hoàng Tiến"}],
                 "confidence": [{"ts": 1797304500000, "value": "0.91"}],
                 "status": [{"ts": 1797304500000, "value": STATUS_VERIFIED}],
             },
@@ -222,6 +223,44 @@ class TestCollectAndExportCli(unittest.TestCase):
             self.assertTrue(xlsx_file.is_file())
             wb = load_workbook(xlsx_file)
             self.assertEqual(wb.active.max_row, 3)
+
+    def test_prune_non_roster_records_deletes_outliers_and_keeps_lab5(self) -> None:
+        roster = _make_custom_roster(1)
+        client = MagicMock(spec=ThingsBoardClient)
+        client.get_device_by_name.return_value = {"id": {"id": "dev-d101"}, "name": "Room-D101"}
+        client.fetch_device_timeseries.return_value = {
+            "timestamp": [
+                {"ts": 1797304600000, "value": "10:16:40 15/12/2026"},
+                {"ts": 1797304500000, "value": "10:15:00 15/12/2026"},
+                {"ts": 1797304400000, "value": "10:13:20 15/12/2026"},
+            ],
+            "room_id": [
+                {"ts": 1797304600000, "value": "Room-D101"},
+                {"ts": 1797304500000, "value": "Room-D101"},
+                {"ts": 1797304400000, "value": "Room-D101"},
+            ],
+            "student_name": [
+                {"ts": 1797304600000, "value": "Hồ Hoàng Tiến"},
+                {"ts": 1797304500000, "value": "Khách Lạ"},
+                {"ts": 1797304400000, "value": "Unknown"},
+            ],
+            "confidence": [
+                {"ts": 1797304600000, "value": "0.98"},
+                {"ts": 1797304500000, "value": "0.94"},
+                {"ts": 1797304400000, "value": "0.38"},
+            ],
+            "status": [
+                {"ts": 1797304600000, "value": STATUS_VERIFIED},
+                {"ts": 1797304500000, "value": STATUS_VERIFIED},
+                {"ts": 1797304400000, "value": "UNKNOWN"},
+            ],
+        }
+        summary = prune_non_roster_records(client, roster, hours=24, keep_unknown=False)
+        self.assertEqual(summary, {"checked": 3, "deleted": 2, "remaining": 1})
+        self.assertEqual(client.delete_device_timeseries_range.call_count, 2)
+        client.send_client_attributes.assert_called_once()
+        attrs = client.send_client_attributes.call_args[0][1]
+        self.assertEqual(attrs["last_student"], "Hồ Hoàng Tiến")
 
 
 if __name__ == "__main__":
