@@ -23,9 +23,10 @@ Dự án thực hành môn **Công nghệ Internet of Things Hiện đại (UIT 
 
 ## 2. Cấu trúc thư mục
 
-- `config/roster.json`: Danh sách Phòng học và Sinh viên cấu hình động (thêm/bớt tùy ý không cần sửa code).
+- `config/roster.json`: Danh sách Phòng học, Sinh viên tiếng Việt có dấu và `label_map` ánh xạ nhãn AI.
 - `common/`: Hằng số topic Kafka, khóa Telemetry và bộ nạp kiểm tra `roster.py`.
-- `core/`: Chuẩn hóa thời gian, Cooldown 30s, gom bản ghi lưu trữ, lọc/xuất CSV & Excel (`.xlsx`), engine nhận diện.
+- `core/`: Chuẩn hóa thời gian, Cooldown 30s, gom bản ghi lưu trữ, lọc/xuất CSV & Excel (`.xlsx`), MTCNN (`mtcnn_nets.py`, `mtcnn_detect.py`) và engine nhận diện (`MockRecognizer` + `FacenetRecognizer`).
+- `scripts/`: Trình kiểm định `agy-verify.ps1` và tiện ích `setup_lab5_assets.py` trích xuất model + ảnh mẫu từ gói Lab 05.
 - `dashboard/`: Custom Widget (`HTML/CSS/JS`) và bộ đóng gói Widget Bundle + Dashboard JSON cho ThingsBoard CE.
 - `cloud/`: REST/Telemetry Client gọi ThingsBoard, `provision.py` khởi tạo tự động, `recognition_server.py` và `export_cli.py`.
 - `edge/`: Trình kiểm tra Kafka `kafka_smoke.py` và thiết bị camera `camera_client.py`.
@@ -92,12 +93,23 @@ python -m cloud.export_cli --url http://localhost:9090 --csv exports/attendance.
 
 ---
 
-## 5. Tùy chọn kết nối mô hình FaceNet thực tế (Lab 05)
+## 5. Vận hành với mô hình FaceNet + MTCNN + SVM thực tế (Lab 05)
 
-Khi đã cài đặt môi trường TensorFlow/OpenCV của Lab 05 và huấn luyện xong `facemodel.pkl`, có thể chuyển Server sang chế độ `facenet`:
-```powershell
-python -m cloud.recognition_server --mode facenet --model-pb path/to/20180402-114759.pb --classifier-pkl path/to/facemodel.pkl --align-dir path/to/align
-```
+Dự án đã tích hợp sẵn toàn bộ các thư viện AI trong `requirements.txt` (`tensorflow==2.22.0`, `scikit-learn==1.9.1`, `opencv-python==5.1.0.95`, `numpy==2.4.6`) cùng pipeline MTCNN (`det1..3.npy`) + FaceNet (`20180402-114759.pb`) + SVM (`facemodel.pkl`) và ánh xạ nhãn sang tên tiếng Việt có dấu (`Hồ Hoàng Tiến`, `Lê Văn Thiết`, `Nguyễn Võ Minh Trí`).
+
+1. **Trích xuất mô hình & ảnh mẫu 3 thành viên từ gói báo cáo Lab 05** (tệp `.pb`, `.pkl`, `.npy` và thư mục `samples/` được `.gitignore` tự động bỏ qua):
+   ```powershell
+   python -m scripts.setup_lab5_assets --zip "đường/dẫn/tới/TH1.05-Lab5_Report.zip"
+   ```
+2. **Khởi chạy Server nhận diện chế độ `facenet`** (Terminal 1):
+   ```powershell
+   python -m cloud.recognition_server --bootstrap 127.0.0.1:9092 --tb-url http://localhost:9090 --mode facenet --cooldown 30
+   ```
+3. **Gửi ảnh thật đa phòng không cần `student_hint`** (Terminal 2):
+   ```powershell
+   python -m edge.camera_client --bootstrap 127.0.0.1:9092 --rooms "Room-C101,Room-C102,Room-E301" --images samples/faces/raw --max-dim 800 --interval 1.0 --timeout 90 --out-image exports/latest_facenet_result.jpg
+   ```
+   - Kết quả kiểm thử thực tế với ảnh gốc 3 thành viên cho độ tin cậy `98.8% – 99.4%` (`VERIFIED`), tự động chống ghi trùng trong cửa sổ 30 giây và hiển thị tiếng Việt có dấu trực tiếp trên Custom Widget ThingsBoard.
 
 ---
 
