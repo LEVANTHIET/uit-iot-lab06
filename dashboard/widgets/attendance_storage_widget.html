@@ -1,0 +1,74 @@
+<div class="tb-att-root">
+  <div class="tb-att-header">
+    <div class="tb-att-title-group">
+      <h3>Kho Lưu Trữ &amp; Quản Lý Điểm Danh IoT</h3>
+      <span id="tbRowBadge" class="tb-count-badge">0 bản ghi</span>
+    </div>
+    <span class="tb-att-subtitle">Dữ liệu đồng bộ thời gian thực theo phiên (Phòng học &amp; Mốc thời gian)</span>
+  </div>
+
+  <div class="tb-kpi-grid">
+    <div class="tb-kpi-card tb-kpi-total">
+      <span class="tb-kpi-label">Tổng bản ghi lưu trữ</span>
+      <strong id="tbKpiTotal" class="tb-kpi-value">0</strong>
+    </div>
+    <div class="tb-kpi-card tb-kpi-rooms">
+      <span class="tb-kpi-label">Số phòng học có dữ liệu</span>
+      <strong id="tbKpiRooms" class="tb-kpi-value">0</strong>
+    </div>
+    <div class="tb-kpi-card tb-kpi-verified">
+      <span class="tb-kpi-label">Lượt hợp lệ (VERIFIED)</span>
+      <strong id="tbKpiVerified" class="tb-kpi-value">0</strong>
+    </div>
+    <div class="tb-kpi-card tb-kpi-unknown">
+      <span class="tb-kpi-label">Cảnh báo người lạ (UNKNOWN)</span>
+      <strong id="tbKpiUnknown" class="tb-kpi-value">0</strong>
+    </div>
+  </div>
+
+  <div class="tb-toolbar">
+    <div class="tb-filters">
+      <select id="tbRoomFilter" aria-label="Lọc theo phòng học">
+        <option value="">Tất cả phòng</option>
+      </select>
+      <select id="tbStudentFilter" aria-label="Lọc theo sinh viên">
+        <option value="">Tất cả sinh viên</option>
+      </select>
+      <select id="tbStatusFilter" aria-label="Lọc theo trạng thái">
+        <option value="">Tất cả trạng thái</option>
+        <option value="VERIFIED">VERIFIED</option>
+        <option value="UNKNOWN">UNKNOWN</option>
+      </select>
+      <input
+        id="tbSearchInput"
+        type="text"
+        placeholder="Tìm phòng, sinh viên, thời gian..."
+        aria-label="Tìm kiếm nhanh"
+      />
+    </div>
+    <div class="tb-actions">
+      <button id="tbResetBtn" type="button" class="tb-btn tb-btn-ghost">Xóa lọc</button>
+      <button id="tbCsvBtn" type="button" class="tb-btn tb-btn-csv">Xuất CSV</button>
+      <button id="tbXlsBtn" type="button" class="tb-btn tb-btn-xls">Xuất Excel</button>
+    </div>
+  </div>
+
+  <div class="tb-table-wrap">
+    <table class="tb-att-table">
+      <thead>
+        <tr>
+          <th>Thời gian (h:m:s d/m/y)</th>
+          <th>Mã phòng (Room ID)</th>
+          <th>Sinh viên (Student Name)</th>
+          <th>Độ tin cậy (%)</th>
+          <th>Trạng thái</th>
+        </tr>
+      </thead>
+      <tbody id="tbAttendanceBody">
+        <tr>
+          <td colspan="5" class="tb-empty">Đang chờ dữ liệu điểm danh từ các phòng học IoT...</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</div>

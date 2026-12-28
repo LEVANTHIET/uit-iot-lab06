@@ -1,0 +1,51 @@
+{
+  "device_type": "attendance_room",
+  "gate_device_type": "attendance_gate",
+  "default_cooldown_sec": 60,
+  "max_attempts_per_window": 5,
+  "unassigned_gate": {
+    "room_id": "Unassigned-Gate",
+    "label": "Cổng Kiosk Chưa Phân Phòng",
+    "building": "Kiosk Trung tâm",
+    "capacity": 1,
+    "access_token": "UIT_LAB06_UNASSIGNED_GATE_TOKEN"
+  },
+  "rooms": [
+    {
+      "room_id": "Room-C101",
+      "label": "Phòng thực hành IoT C101",
+      "building": "Tòa C",
+      "capacity": 45,
+      "access_token": "UIT_LAB06_ROOM_C101_TOKEN"
+    },
+    {
+      "room_id": "Room-C102",
+      "label": "Phòng thực hành Mạng C102",
+      "building": "Tòa C",
+      "capacity": 40,
+      "access_token": "UIT_LAB06_ROOM_C102_TOKEN"
+    },
+    {
+      "room_id": "Room-E301",
+      "label": "Phòng Lab Hệ thống nhúng E301",
+      "building": "Tòa E",
+      "capacity": 50,
+      "access_token": "UIT_LAB06_ROOM_E301_TOKEN"
+    }
+  ],
+  "students": [
+    "Hồ Hoàng Tiến",
+    "Lê Văn Thiết",
+    "Nguyễn Võ Minh Trí"
+  ],
+  "label_map": {
+    "hohoangtien": "Hồ Hoàng Tiến",
+    "levanthiet": "Lê Văn Thiết",
+    "nguyenvominhtri": "Nguyễn Võ Minh Trí"
+  },
+  "student_rooms": {
+    "Hồ Hoàng Tiến": "Room-C101",
+    "Lê Văn Thiết": "Room-C102",
+    "Nguyễn Võ Minh Trí": "Room-E301"
+  }
+}
