@@ -73,4 +73,4 @@ Write-Host "`n[SẴN SÀNG KẾT NỐI HOTSPOT]" -ForegroundColor Green
 Write-Host "1) Chạy Recognition Server trên máy PC (cổng nội bộ cố định 29092):" -ForegroundColor Cyan
 Write-Host "   python -m cloud.recognition_server --bootstrap 127.0.0.1:29092 --tb-url http://localhost:9090 --mode facenet --cooldown 30" -ForegroundColor White
 Write-Host "2) Chạy USB Camera Client trên Raspberry Pi 4 (qua IP Hotspot $resolvedIp):" -ForegroundColor Cyan
-Write-Host "   python3 -m edge.camera_client --bootstrap ${resolvedIp}:9092 --use-camera --interactive --rooms Room-C101" -ForegroundColor White
+Write-Host "   python3 -m edge.camera_client --bootstrap ${resolvedIp}:9092 --use-camera --interactive --timeout 90" -ForegroundColor White

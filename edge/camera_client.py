@@ -15,7 +15,6 @@ from common.constants import (
     TOPIC_RECEIVE_RESULT,
     TOPIC_SEND_IMAGE,
 )
-from common.roster import load_roster
 from edge.usb_camera import UsbCameraCapture
 
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png")
@@ -90,7 +89,7 @@ def _load_frame_bytes(
         return camera.capture_jpeg()
     if image_path is not None and image_path.is_file():
         return prepare_image_bytes(image_path, max_dim=max_dim)
-    return generate_sample_frame(room_id=room_id, label=student_hint)
+    return generate_sample_frame(room_id=room_id or "AUTO", label=student_hint)
 
 
 def _wait_for_assignment(consumer: Consumer, timeout_sec: float = 10.0) -> None:
@@ -141,7 +140,9 @@ def _send_and_receive_once(
     start_t = time.perf_counter()
     frame_bytes = _load_frame_bytes(image_path, room_id, student_hint, max_dim=max_dim, camera=camera)
     request_id = uuid.uuid4().hex[:12]
-    headers = [("room_id", room_id.encode("utf-8")), ("request_id", request_id.encode("utf-8"))]
+    headers = [("request_id", request_id.encode("utf-8"))]
+    if room_id:
+        headers.append(("room_id", room_id.encode("utf-8")))
     if student_hint:
         headers.append(("student_hint", student_hint.encode("utf-8")))
     producer.produce(TOPIC_SEND_IMAGE, value=frame_bytes, headers=headers)
@@ -155,7 +156,7 @@ def _send_and_receive_once(
     out_image.parent.mkdir(parents=True, exist_ok=True)
     out_image.write_bytes(annotated_bytes)
     print(
-        f"[CLIENT] Room={reply_headers.get('room_id', room_id)} | "
+        f"[CLIENT] Room={reply_headers.get('room_id', room_id or 'NULL')} | "
         f"Student={reply_headers.get('student_name', 'Unknown')} | "
         f"Time={reply_headers.get('timestamp', '')} | "
         f"Status={reply_headers.get('status', '')} | "
@@ -199,7 +200,7 @@ def run_camera_client(
     try:
         _wait_for_assignment(consumer, timeout_sec=10.0)
         for idx in range(max(1, int(rounds))):
-            room_id = rooms[idx % len(rooms)]
+            room_id = rooms[idx % len(rooms)] if rooms else ""
             hint = students[idx % len(students)] if students else ""
             current_img = active_paths[idx % len(active_paths)] if active_paths else None
             reply = _send_and_receive_once(
@@ -233,15 +234,15 @@ def run_interactive_camera_client(
     """Chế độ chụp tương tác qua PuTTY/SSH trên Raspberry Pi 4 (nhấn Enter để chụp)."""
     consumer, producer = _create_kafka_endpoints(bootstrap_servers)
     results: list[dict[str, str]] = []
-    print("=== Raspberry Pi 4 USB Camera Kafka Client ===")
-    print("Nhấn [Enter] để chụp & gửi điểm danh (hoặc nhập mã phòng) | Gõ 'q' để thoát.")
+    print("=== Raspberry Pi 4 USB Camera Kafka Client (Tự phân phòng) ===")
+    print("Nhấn [Enter] quét mặt tự phân phòng (hoặc nhập mã phòng) | Gõ 'q' để thoát.")
     try:
         _wait_for_assignment(consumer, timeout_sec=10.0)
         while True:
-            cmd = input_fn(">> Nhấn Enter để chụp (hoặc 'q' để thoát): ").strip()
+            cmd = input_fn(">> Nhấn [Enter] quét mặt tự phân phòng (hoặc nhập mã phòng / 'q' để thoát): ").strip()
             if cmd.lower() == "q":
                 break
-            room_id = cmd or rooms[len(results) % len(rooms)]
+            room_id = cmd or (rooms[len(results) % len(rooms)] if rooms else "")
             reply = _send_and_receive_once(
                 producer=producer,
                 consumer=consumer,
@@ -284,8 +285,7 @@ def _build_parser() -> argparse.ArgumentParser:
 def main() -> None:
     """Điểm vào CLI cho Edge Camera Client."""
     args = _build_parser().parse_args()
-    roster = load_roster(Path(args.roster)) if args.roster else load_roster()
-    rooms = _parse_csv_list(args.rooms) or list(roster.room_ids())
+    rooms = _parse_csv_list(args.rooms)
     out_path = Path(args.out_image)
     if args.use_camera:
         with UsbCameraCapture(args.camera_index, args.warmup_frames, args.max_dim) as cam:

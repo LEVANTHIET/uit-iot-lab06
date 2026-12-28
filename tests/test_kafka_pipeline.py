@@ -12,7 +12,12 @@ import numpy as np
 
 from cloud.recognition_server import AttendanceProcessor
 from cloud.tb_client import ThingsBoardClient
-from common.constants import STATUS_VERIFIED, UNKNOWN_STUDENT
+from common.constants import (
+    STATUS_UNKNOWN,
+    STATUS_VERIFIED,
+    UNASSIGNED_ROOM_ID,
+    UNKNOWN_STUDENT,
+)
 from common.roster import load_roster
 from core.recognizer import MockRecognizer, annotate_image
 from edge.camera_client import generate_sample_frame, prepare_image_bytes, resolve_image_paths
@@ -139,7 +144,50 @@ class TestAttendanceProcessorPipeline(unittest.TestCase):
         )
         self.frame = generate_sample_frame("Room-C101")
 
-    def test_process_with_room_header_and_fallback_room(self) -> None:
+    def test_auto_infer_room_from_student_and_null_for_unknown(self) -> None:
+        base_ts = 1797304530000
+        expected_pairs = (
+            ("Hồ Hoàng Tiến", "Room-C101"),
+            ("Lê Văn Thiết", "Room-C102"),
+            ("Nguyễn Võ Minh Trí", "Room-E301"),
+        )
+        for offset, (student, expected_room) in enumerate(expected_pairs):
+            outcome = self.processor.process_message(
+                self.frame,
+                headers={"student_hint": student},
+                ts_ms=base_ts + offset * 1000,
+            )
+            self.assertTrue(outcome["stored"])
+            self.assertEqual(outcome["event"].room_id, expected_room)
+            self.assertEqual(outcome["reply_headers"]["room_id"], expected_room)
+            self.assertEqual(outcome["event"].status, STATUS_VERIFIED)
+            _assert_valid_jpeg(self, outcome["annotated_image"])
+            expected_token = self.roster.get_room(expected_room).access_token
+            self.assertEqual(self.tb_client.send_telemetry.call_args[0][0], expected_token)
+
+        unk = self.processor.process_message(
+            self.frame,
+            headers={"room_id": "Room-C101", "student_hint": UNKNOWN_STUDENT},
+            ts_ms=base_ts + 4000,
+        )
+        self.assertTrue(unk["stored"])
+        self.assertEqual(unk["event"].room_id, UNASSIGNED_ROOM_ID)
+        self.assertEqual(unk["reply_headers"]["room_id"], UNASSIGNED_ROOM_ID)
+        self.assertEqual(unk["event"].status, STATUS_UNKNOWN)
+        self.assertEqual(
+            self.tb_client.send_telemetry.call_args[0][0],
+            self.roster.unassigned_gate.access_token,
+        )
+
+        unk_dup = self.processor.process_message(
+            self.frame,
+            headers={"student_hint": UNKNOWN_STUDENT},
+            ts_ms=base_ts + 10000,
+        )
+        self.assertFalse(unk_dup["stored"])
+        self.assertEqual(self.tb_client.send_telemetry.call_count, 4)
+
+    def test_explicit_room_override_for_verified_student(self) -> None:
         base_ts = 1797304530000
         res1 = self.processor.process_message(
             self.frame,
@@ -150,16 +198,10 @@ class TestAttendanceProcessorPipeline(unittest.TestCase):
         self.assertEqual(res1["event"].room_id, "Room-E301")
         self.assertEqual(res1["event"].status, STATUS_VERIFIED)
         self.assertEqual(res1["reply_headers"]["stored"], "true")
-        _assert_valid_jpeg(self, res1["annotated_image"])
-
-        res_fallback = self.processor.process_message(
-            self.frame,
-            headers={"student_hint": "Hồ Hoàng Tiến"},
-            ts_ms=base_ts + 1000,
+        self.assertEqual(
+            self.tb_client.send_telemetry.call_args[0][0],
+            self.roster.get_room("Room-E301").access_token,
         )
-        self.assertTrue(res_fallback["stored"])
-        self.assertEqual(res_fallback["event"].room_id, "Room-C101")
-        self.assertEqual(self.tb_client.send_telemetry.call_count, 2)
 
     def test_deduplication_blocks_within_30s_and_allows_other_room_student_or_after_30s(self) -> None:
         base_ts = 1797304530000

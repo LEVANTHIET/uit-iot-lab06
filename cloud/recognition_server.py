@@ -76,24 +76,27 @@ class AttendanceProcessor:
         headers: dict[str, str] | None = None,
         ts_ms: int | None = None,
     ) -> dict[str, Any]:
-        """Xử lý một khung hình đầu vào, đóng dấu nhãn và đẩy lên ThingsBoard nếu hợp lệ."""
+        """Xử lý một khung hình đầu vào, tự suy phòng từ khuôn mặt và đẩy lên ThingsBoard."""
         hdrs = headers or {}
-        room = self.roster.resolve_room(hdrs.get("room_id"))
         student_hint = hdrs.get("student_hint")
         rec = self.recognizer.recognize(image_bytes, student_hint=student_hint)
+        target_device, effective_room_id = self.roster.resolve_attendance_target(
+            rec.student_name,
+            explicit_room_id=hdrs.get("room_id"),
+        )
         event = create_attendance_event(
-            room_id=room.room_id,
+            room_id=effective_room_id,
             student_name=rec.student_name,
             confidence=rec.confidence,
             ts_ms=ts_ms,
         )
-        label = f"{room.room_id} | {event.student_name} | {event.timestamp}"
+        label = f"{event.room_id} | {event.student_name} | {event.timestamp}"
         annotated_bytes = annotate_image(image_bytes, label)
-        stored = self.deduplicator.should_store(room.room_id, event.student_name, event.ts_ms)
+        stored = self.deduplicator.should_store(event.room_id, event.student_name, event.ts_ms)
         if stored:
-            self._push_to_thingsboard(room, event)
+            self._push_to_thingsboard(target_device, event)
         reply_headers = {
-            "room_id": room.room_id,
+            "room_id": event.room_id,
             "student_name": event.student_name,
             "timestamp": event.timestamp,
             "status": event.status,
