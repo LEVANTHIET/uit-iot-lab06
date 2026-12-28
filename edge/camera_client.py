@@ -234,7 +234,7 @@ def run_interactive_camera_client(
     """Chế độ chụp tương tác qua PuTTY/SSH trên Raspberry Pi 4 (nhấn Enter để chụp)."""
     consumer, producer = _create_kafka_endpoints(bootstrap_servers)
     results: list[dict[str, str]] = []
-    print("=== Raspberry Pi 4 USB Camera Kafka Client (Tự phân phòng) ===")
+    print("=== Raspberry Pi 4 Camera Kafka Client (CSI / USB - Tự phân phòng) ===")
     print("Nhấn [Enter] quét mặt tự phân phòng (hoặc nhập mã phòng) | Gõ 'q' để thoát.")
     try:
         _wait_for_assignment(consumer, timeout_sec=10.0)
@@ -270,8 +270,10 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--students", default="", help="Danh sách gợi ý sinh viên cách nhau bởi dấu phẩy")
     parser.add_argument("--image", default=None, help="Đường dẫn tệp ảnh JPEG/PNG đầu vào")
     parser.add_argument("--images", default="", help="Danh sách ảnh hoặc thư mục ảnh cách nhau bởi dấu phẩy")
-    parser.add_argument("--use-camera", action="store_true", help="Chụp trực tiếp từ USB Camera")
-    parser.add_argument("--camera-index", type=int, default=0, help="Chỉ số cổng USB Camera (/dev/video0)")
+    parser.add_argument("--use-camera", action="store_true", help="Chụp trực tiếp từ Pi Camera CSI hoặc USB Camera")
+    parser.add_argument("--camera-index", type=int, default=0, help="Chỉ số camera (0 cho CSI mặc định / /dev/video0)")
+    parser.add_argument("--camera-backend", choices=("auto", "rpicam", "opencv"), default="auto", help="Backend thu hình camera (auto tự nhận diện CSI rpicam-still hoặc USB V4L2)")
+    parser.add_argument("--camera-rotation", choices=(0, 90, 180, 270), type=int, default=0, help="Góc xoay ảnh camera theo chiều kim đồng hồ (0, 90, 180, 270)")
     parser.add_argument("--warmup-frames", type=int, default=5, help="Số frame đệm V4L2 xả bỏ trước khi chụp")
     parser.add_argument("--interactive", action="store_true", help="Chế độ nhấn Enter chụp gửi trên Pi 4")
     parser.add_argument("--max-dim", type=int, default=800, help="Giới hạn cạnh dài ảnh gửi đi (pixel)")
@@ -288,7 +290,13 @@ def main() -> None:
     rooms = _parse_csv_list(args.rooms)
     out_path = Path(args.out_image)
     if args.use_camera:
-        with UsbCameraCapture(args.camera_index, args.warmup_frames, args.max_dim) as cam:
+        with UsbCameraCapture(
+            args.camera_index,
+            args.warmup_frames,
+            args.max_dim,
+            backend=args.camera_backend,
+            rotation=args.camera_rotation,
+        ) as cam:
             if args.interactive:
                 run_interactive_camera_client(args.bootstrap, rooms, cam, out_path, args.timeout, args.max_dim)
                 return

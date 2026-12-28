@@ -1,8 +1,10 @@
 """Kiểm thử ranh giới kiến trúc edge/, nhận diện ảnh và pipeline AttendanceProcessor."""
 
+from collections.abc import Sequence
 import io
 from pathlib import Path
 import re
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import MagicMock
@@ -21,7 +23,7 @@ from common.constants import (
 from common.roster import load_roster
 from core.recognizer import MockRecognizer, annotate_image
 from edge.camera_client import generate_sample_frame, prepare_image_bytes, resolve_image_paths
-from edge.usb_camera import UsbCameraCapture, encode_bgr_frame_jpeg
+from edge.usb_camera import UsbCameraCapture, encode_bgr_frame_jpeg, rotate_jpeg_bytes
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 EDGE_DIR = PROJECT_ROOT / "edge"
@@ -127,6 +129,64 @@ class TestArchitectureBoundaryAndMedia(unittest.TestCase):
 
         with self.assertRaises(ValueError):
             encode_bgr_frame_jpeg(None)
+
+    def test_rpicam_csi_capture_and_rotation(self) -> None:
+        buf = io.BytesIO()
+        Image.new("RGB", (800, 600), (15, 25, 35)).save(buf, format="JPEG", quality=90)
+        sample_jpeg = buf.getvalue()
+        calls: list[list[str]] = []
+
+        def fake_runner(cmd: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
+            args = list(cmd)
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 0, stdout=sample_jpeg, stderr=b"")
+
+        with UsbCameraCapture(backend="rpicam", rotation=90, max_dim=800, rpicam_runner=fake_runner) as cam:
+            out_bytes = cam.capture_jpeg()
+        _assert_valid_jpeg(self, out_bytes)
+        with Image.open(io.BytesIO(out_bytes)) as img:
+            self.assertEqual(img.size, (600, 800))
+        self.assertEqual(calls[0][1:], ["-n", "-t", "350", "--camera", "0", "--width", "800", "--height", "600", "-q", "90", "-o", "-"])
+
+        rot180 = rotate_jpeg_bytes(sample_jpeg, rotation=180, max_dim=800)
+        with Image.open(io.BytesIO(rot180)) as img:
+            self.assertEqual(img.size, (800, 600))
+
+        def fail_runner(cmd: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
+            return subprocess.CompletedProcess(list(cmd), 1, stdout=b"", stderr=b"CSI error")
+
+        with self.assertRaises(RuntimeError):
+            with UsbCameraCapture(backend="rpicam", rpicam_runner=fail_runner) as cam:
+                cam.capture_jpeg()
+
+    def test_auto_camera_backend_selects_csi_or_falls_back_to_opencv(self) -> None:
+        buf = io.BytesIO()
+        Image.new("RGB", (800, 600), (20, 40, 60)).save(buf, format="JPEG", quality=90)
+        sample_jpeg = buf.getvalue()
+
+        def csi_ok_runner(cmd: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
+            args = list(cmd)
+            if "--list-cameras" in args:
+                return subprocess.CompletedProcess(args, 0, stdout=b"Available cameras\n0 : imx219\n", stderr=b"")
+            return subprocess.CompletedProcess(args, 0, stdout=sample_jpeg, stderr=b"")
+
+        fake_cap = MagicMock()
+        with UsbCameraCapture(backend="auto", capture_factory=lambda _i: fake_cap, rpicam_runner=csi_ok_runner) as cam:
+            out_bytes = cam.capture_jpeg()
+        _assert_valid_jpeg(self, out_bytes)
+        fake_cap.isOpened.assert_not_called()
+
+        def csi_empty_runner(cmd: Sequence[str]) -> subprocess.CompletedProcess[bytes]:
+            return subprocess.CompletedProcess(list(cmd), 0, stdout=b"No cameras available!\n", stderr=b"")
+
+        fallback_cap = MagicMock()
+        fallback_cap.isOpened.return_value = True
+        fallback_cap.read.return_value = (True, np.zeros((480, 640, 3), dtype=np.uint8))
+        with UsbCameraCapture(backend="auto", warmup_frames=1, capture_factory=lambda _i: fallback_cap, rpicam_runner=csi_empty_runner) as cam:
+            fb_bytes = cam.capture_jpeg()
+        _assert_valid_jpeg(self, fb_bytes)
+        fallback_cap.isOpened.assert_called_once()
+        fallback_cap.release.assert_called_once()
 
 
 class TestAttendanceProcessorPipeline(unittest.TestCase):

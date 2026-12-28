@@ -29,7 +29,7 @@ Dự án thực hành môn **Công nghệ Internet of Things Hiện đại (UIT 
 - `scripts/`: Trình kiểm định `agy-verify.ps1`, `setup_lab5_assets.py` (trích xuất model/ảnh Lab 05) và `start_lan_kafka.ps1` (tự nhận diện IP Wi-Fi/Hotspot cho Kafka Dual-Listener).
 - `dashboard/`: Custom Widget (`HTML/CSS/JS`) và bộ đóng gói Widget Bundle + Dashboard JSON cho ThingsBoard CE.
 - `cloud/`: REST/Telemetry Client gọi ThingsBoard, `provision.py` khởi tạo tự động, `recognition_server.py`, `cleanup_records.py` (dọn bản ghi ngoài danh sách) và `export_cli.py`.
-- `edge/`: Trình kiểm tra Kafka `kafka_smoke.py`, thu hình USB Camera `usb_camera.py`, thiết bị `camera_client.py` và danh sách gói gọn nhẹ cho Raspberry Pi `requirements-pi.txt`.
+- `edge/`: Trình kiểm tra Kafka `kafka_smoke.py`, thu hình Pi Camera CSI (`rpicam-still`) / USB Camera V4L2 `usb_camera.py`, thiết bị `camera_client.py` và danh sách gói gọn nhẹ cho Raspberry Pi `requirements-pi.txt`.
 - `tests/`: Bộ kiểm thử đơn vị và Property-based Testing (`unittest` + `hypothesis`).
 
 ---
@@ -113,14 +113,17 @@ Dự án đã tích hợp sẵn toàn bộ các thư viện AI trong `requiremen
 
 ---
 
-## 6. Triển khai với Raspberry Pi 4 + USB Camera qua Hotspot Điện thoại
+## 6. Triển khai với Raspberry Pi 4 + Pi Camera CSI cáp dẹt / USB Camera qua Hotspot Điện thoại
 
 Hệ thống sử dụng kiến trúc **Kafka Dual-Listener**: Server trên PC luôn nối ổn định vào cổng nội bộ `127.0.0.1:29092`, còn Raspberry Pi 4 nối vào cổng `9092` theo IP Wi-Fi/Hotspot do điện thoại cấp cho PC (không cần hardcode IP Hotspot vào cấu hình).
 
-1. **Chuẩn bị trước trên Raspberry Pi 4** (cài 1 lần khi có mạng):
+1. **Chuẩn bị trước trên Raspberry Pi 4** (Raspberry Pi OS Debian 13 Trixie áp dụng PEP 668, khuyến nghị dùng `.venv` gọn nhẹ không cần `opencv`):
    ```bash
-   python3 -m pip install -r edge/requirements-pi.txt
+   cd ~/uit-iot-lab06
+   python3 -m venv .venv
+   .venv/bin/pip install -r edge/requirements-pi.txt
    ```
+   *(Với bản cáp dẹt CSI như Pi Camera V2 `imx219`, `edge/usb_camera.py` tự động gọi `rpicam-still` có sẵn trên Raspberry Pi OS; không cần cài gói `opencv-python-headless`)*
 2. **Bật Hotspot điện thoại & kết nối cả PC và Raspberry Pi 4**:
    - Khuyến nghị giữ băng tần `2.4 GHz / Maximize Compatibility` trên điện thoại để Raspberry Pi 4 bắt sóng ổn định.
    - Mở Windows Firewall cổng TCP `9092` trên PC (chạy 1 lần bằng PowerShell Admin):
@@ -133,11 +136,13 @@ Hệ thống sử dụng kiến trúc **Kafka Dual-Listener**: Server trên PC l
    python -m cloud.recognition_server --bootstrap 127.0.0.1:29092 --tb-url http://localhost:9090 --mode facenet --cooldown 30
    ```
    *(Script `start_lan_kafka.ps1` sẽ tự động đọc IPv4 trên card Wi-Fi đang kết nối Hotspot, cấu hình lại Kafka và in sẵn câu lệnh có chứa IP để copy sang Raspberry Pi 4).*
-4. **Trên Raspberry Pi 4 (qua SSH/PuTTY, cắm USB Camera vào cổng USB)**:
+4. **Trên Raspberry Pi 4 (qua SSH/PuTTY, gắn Pi Camera CSI hoặc USB Camera)**:
    ```bash
-   python3 -m edge.camera_client --bootstrap <IP_HOTSPOT_PC>:9092 --use-camera --interactive --timeout 90
+   cd ~/uit-iot-lab06
+   .venv/bin/python -m edge.camera_client --bootstrap <IP_HOTSPOT_PC>:9092 --use-camera --interactive --timeout 90
    ```
-   - Nhấn `[Enter]` để chụp khung hình từ USB Camera (tự xả 5 frame đệm cũ, thu nhỏ `<= 800px` ~70 KB), gửi qua Hotspot tới PC nhận diện tự phân phòng (`Unknown -> NULL`) và hiển thị mã phòng + tên sinh viên + độ trễ khứ hồi (`RTT ms`) ngay trên terminal Pi. Có thể gõ mã phòng cụ thể để ghi đè khi test, hoặc gõ `q` để thoát.
+   - Nếu lắp ngược chiều cáp camera, thêm cờ `--camera-rotation 180` (hỗ trợ `0`, `90`, `180`, `270`). Có thể ép chế độ bằng `--camera-backend rpicam` hoặc `--camera-backend opencv` (mặc định `auto`).
+   - Nhấn `[Enter]` để chụp khung hình từ camera (`<= 800px` ~50 KB), gửi qua Hotspot tới PC nhận diện tự phân phòng (`Unknown -> NULL`) và hiển thị mã phòng + tên sinh viên + độ trễ khứ hồi (`RTT ms`) ngay trên terminal Pi. Có thể gõ mã phòng cụ thể để ghi đè khi test, hoặc gõ `q` để thoát.
 
 ### Dọn bản ghi cũ ngoài danh sách `roster.json` trên ThingsBoard
 ```powershell
