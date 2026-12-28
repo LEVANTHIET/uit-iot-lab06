@@ -5,9 +5,14 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from common.constants import DEVICE_TYPE_ATTENDANCE_ROOM, TELEMETRY_KEYS
+from common.constants import (
+    DEVICE_TYPE_ATTENDANCE_GATE,
+    DEVICE_TYPE_ATTENDANCE_ROOM,
+    TELEMETRY_KEYS,
+)
 from dashboard.builder import (
     ALIAS_ATTENDANCE_ROOMS,
+    ALIAS_UNASSIGNED_GATE,
     BUNDLE_ALIAS,
     CUSTOM_WIDGET_ALIAS,
     DASHBOARD_TITLE,
@@ -59,11 +64,23 @@ class TestDashboardBuilder(unittest.TestCase):
         self.assertTrue(alias["filter"]["resolveMultiple"])
         self.assertEqual(alias["filter"]["deviceType"], DEVICE_TYPE_ATTENDANCE_ROOM)
 
+        gate_alias = config["entityAliases"][ALIAS_UNASSIGNED_GATE]
+        self.assertEqual(gate_alias["filter"]["type"], "deviceType")
+        self.assertEqual(gate_alias["filter"]["deviceType"], DEVICE_TYPE_ATTENDANCE_GATE)
+
+        overview_widget = config["widgets"]["w_rooms_overview"]
+        overview_aliases = [d["entityAliasId"] for d in overview_widget["config"]["datasources"]]
+        self.assertEqual(overview_aliases, [ALIAS_ATTENDANCE_ROOMS])
+
         storage_widget = config["widgets"]["w_attendance_storage"]
-        ds = storage_widget["config"]["datasources"][0]
-        self.assertEqual(ds["entityAliasId"], ALIAS_ATTENDANCE_ROOMS)
-        key_names = [item["name"] for item in ds["dataKeys"]]
-        self.assertEqual(tuple(key_names), TELEMETRY_KEYS)
+        storage_ds = storage_widget["config"]["datasources"]
+        self.assertEqual(
+            [d["entityAliasId"] for d in storage_ds],
+            [ALIAS_ATTENDANCE_ROOMS, ALIAS_UNASSIGNED_GATE],
+        )
+        for ds in storage_ds:
+            key_names = [item["name"] for item in ds["dataKeys"]]
+            self.assertEqual(tuple(key_names), TELEMETRY_KEYS)
 
     def test_export_static_artifacts_writes_valid_json(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -97,6 +114,8 @@ class TestCustomWidgetStaticAssets(unittest.TestCase):
     def test_widget_js_contains_session_grouping_and_export(self) -> None:
         js = (WIDGETS_DIR / "attendance_storage_widget.js").read_text(encoding="utf-8")
         self.assertIn("groupCtxRecords", js)
+        self.assertIn("isAssignedRoom", js)
+        self.assertIn("UNASSIGNED-GATE", js)
         self.assertIn("${meta.deviceId}__${tsMs}", js)
         self.assertIn("buildCsvPayload", js)
         self.assertIn("buildExcelHtmlPayload", js)

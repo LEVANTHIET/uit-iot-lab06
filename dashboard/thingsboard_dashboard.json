@@ -150,6 +150,57 @@
                   "settings": {}
                 }
               ]
+            },
+            {
+              "type": "entity",
+              "entityAliasId": "alias_unassigned_gate",
+              "dataKeys": [
+                {
+                  "name": "timestamp",
+                  "type": "timeseries",
+                  "label": "Thời gian (h:m:s d/m/y)",
+                  "color": "#2563eb",
+                  "units": "",
+                  "decimals": 2,
+                  "settings": {}
+                },
+                {
+                  "name": "room_id",
+                  "type": "timeseries",
+                  "label": "Mã phòng (Room ID)",
+                  "color": "#2563eb",
+                  "units": "",
+                  "decimals": 2,
+                  "settings": {}
+                },
+                {
+                  "name": "student_name",
+                  "type": "timeseries",
+                  "label": "Sinh viên (Student Name)",
+                  "color": "#2563eb",
+                  "units": "",
+                  "decimals": 2,
+                  "settings": {}
+                },
+                {
+                  "name": "confidence",
+                  "type": "timeseries",
+                  "label": "Độ tin cậy (%)",
+                  "color": "#2563eb",
+                  "units": "",
+                  "decimals": 2,
+                  "settings": {}
+                },
+                {
+                  "name": "status",
+                  "type": "timeseries",
+                  "label": "Trạng thái",
+                  "color": "#2563eb",
+                  "units": "",
+                  "decimals": 2,
+                  "settings": {}
+                }
+              ]
             }
           ],
           "settings": {}
@@ -164,6 +215,16 @@
           "type": "deviceType",
           "resolveMultiple": true,
           "deviceType": "attendance_room",
+          "deviceNameFilter": ""
+        }
+      },
+      "alias_unassigned_gate": {
+        "id": "alias_unassigned_gate",
+        "alias": "Cổng Cảnh Báo Chưa Phân Phòng (NULL)",
+        "filter": {
+          "type": "deviceType",
+          "resolveMultiple": true,
+          "deviceType": "attendance_gate",
           "deviceNameFilter": ""
         }
       }

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from common.constants import DEVICE_TYPE_ATTENDANCE_ROOM
+from common.constants import DEVICE_TYPE_ATTENDANCE_GATE, DEVICE_TYPE_ATTENDANCE_ROOM
 from dashboard.widget_defs import (
     make_attendance_storage_widget,
     make_rooms_overview_widget,
@@ -13,6 +13,7 @@ from dashboard.widget_defs import (
 
 WIDGETS_DIR = Path(__file__).resolve().parent / "widgets"
 ALIAS_ATTENDANCE_ROOMS = "alias_attendance_rooms"
+ALIAS_UNASSIGNED_GATE = "alias_unassigned_gate"
 BUNDLE_ALIAS = "uit_lab06"
 CUSTOM_WIDGET_ALIAS = "uit_lab06_attendance_storage"
 DASHBOARD_TITLE = "UIT Lab 06 - Nền Tảng Lưu Trữ & Quản Lý Điểm Danh IoT"
@@ -106,8 +107,11 @@ def resolve_widget_fqns(widget_infos: list[dict[str, Any]]) -> dict[str, str]:
     return resolved
 
 
-def _build_entity_aliases(device_type: str) -> dict[str, Any]:
-    """Tạo Entity Alias động theo deviceType để tự động nhận mọi phòng học IoT."""
+def _build_entity_aliases(
+    device_type: str,
+    gate_device_type: str = DEVICE_TYPE_ATTENDANCE_GATE,
+) -> dict[str, Any]:
+    """Tạo 2 Entity Alias động cho Phòng học thực và Cổng cảnh báo chưa phân phòng."""
     return {
         ALIAS_ATTENDANCE_ROOMS: {
             "id": ALIAS_ATTENDANCE_ROOMS,
@@ -118,7 +122,17 @@ def _build_entity_aliases(device_type: str) -> dict[str, Any]:
                 "deviceType": device_type,
                 "deviceNameFilter": "",
             },
-        }
+        },
+        ALIAS_UNASSIGNED_GATE: {
+            "id": ALIAS_UNASSIGNED_GATE,
+            "alias": "Cổng Cảnh Báo Chưa Phân Phòng (NULL)",
+            "filter": {
+                "type": "deviceType",
+                "resolveMultiple": True,
+                "deviceType": gate_device_type,
+                "deviceNameFilter": "",
+            },
+        },
     }
 
 
@@ -159,6 +173,7 @@ def build_dashboard_payload(
     room_device_ids: dict[str, str] | None = None,
     device_type: str = DEVICE_TYPE_ATTENDANCE_ROOM,
     widget_fqns: dict[str, str] | None = None,
+    gate_device_type: str = DEVICE_TYPE_ATTENDANCE_GATE,
 ) -> dict[str, Any]:
     """Tạo JSON Dashboard hoàn chỉnh quản lý lưu trữ điểm danh đa phòng trên ThingsBoard."""
     _ = room_device_ids
@@ -171,7 +186,7 @@ def build_dashboard_payload(
         ),
         "w_attendance_storage": make_attendance_storage_widget(
             "w_attendance_storage",
-            ALIAS_ATTENDANCE_ROOMS,
+            (ALIAS_ATTENDANCE_ROOMS, ALIAS_UNASSIGNED_GATE),
             fqns["attendance_storage"],
         ),
     }
@@ -180,7 +195,7 @@ def build_dashboard_payload(
         "configuration": {
             "description": "Dashboard ThingsBoard CE nền tảng lưu trữ và quản lý điểm danh IoT UIT Lab 06.",
             "widgets": widgets,
-            "entityAliases": _build_entity_aliases(device_type),
+            "entityAliases": _build_entity_aliases(device_type, gate_device_type),
             "timewindow": _build_timewindow(),
             "states": {
                 "default": {

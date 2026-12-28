@@ -58,19 +58,25 @@ def prune_non_roster_records(
     hours: int = 720,
     keep_unknown: bool = False,
 ) -> dict[str, int]:
-    """Xóa mọi bản ghi telemetry có student_name không nằm trong roster.students."""
-    allowed = set(roster.students)
-    if keep_unknown:
-        allowed.add(UNKNOWN_STUDENT)
+    """Xóa bản ghi ngoài danh sách; trên Unassigned-Gate chỉ giữ Unknown khi keep_unknown=True."""
+    room_allowed = set(roster.students)
+    gate_allowed = {UNKNOWN_STUDENT} if keep_unknown else set()
     end_ts = int(time.time() * 1000)
     start_ts = end_ts - max(1, int(hours)) * 3600 * 1000
     checked, deleted, remaining = 0, 0, 0
     for room in roster.rooms:
-        c_cnt, d_cnt, k_cnt = _prune_room_records(client, room, allowed, start_ts, end_ts)
+        c_cnt, d_cnt, k_cnt = _prune_room_records(client, room, room_allowed, start_ts, end_ts)
         checked += c_cnt
         deleted += d_cnt
         remaining += k_cnt
-    return {"checked": checked, "deleted": deleted, "remaining": remaining}
+    g_cnt, gd_cnt, gk_cnt = _prune_room_records(
+        client, roster.unassigned_gate, gate_allowed, start_ts, end_ts
+    )
+    return {
+        "checked": checked + g_cnt,
+        "deleted": deleted + gd_cnt,
+        "remaining": remaining + gk_cnt,
+    }
 
 
 def _build_parser() -> argparse.ArgumentParser:

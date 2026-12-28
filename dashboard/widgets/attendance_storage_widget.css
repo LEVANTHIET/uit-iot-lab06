@@ -213,6 +213,12 @@
   font-size: 12px;
 }
 
+.tb-room-badge-null {
+  background: #f1f5f9;
+  color: #64748b;
+  border-color: #cbd5e1;
+}
+
 .tb-student-name {
   font-weight: 600;
   color: #0f172a;

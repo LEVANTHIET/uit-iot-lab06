@@ -32,7 +32,7 @@ def collect_and_export(
     start_ts = end_ts - max(1, int(hours)) * 3600 * 1000
     all_rows: list[StorageRow] = []
 
-    for room in roster.rooms:
+    for room in roster.all_storage_devices():
         device = client.get_device_by_name(room.room_id)
         if device is None:
             continue

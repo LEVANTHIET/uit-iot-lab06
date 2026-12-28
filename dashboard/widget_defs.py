@@ -1,5 +1,6 @@
 """Các hàm tạo định nghĩa Widget chuẩn cấu trúc JSON ThingsBoard 3.8.1 cho UIT Lab 06."""
 
+from collections.abc import Sequence
 from typing import Any
 
 from common.constants import (
@@ -80,11 +81,24 @@ def make_rooms_overview_widget(widget_id: str, alias_id: str, fqn: str) -> dict[
     }
 
 
-def make_attendance_storage_widget(widget_id: str, alias_id: str, fqn: str) -> dict[str, Any]:
+def make_attendance_storage_widget(
+    widget_id: str,
+    alias_ids: str | Sequence[str],
+    fqn: str,
+) -> dict[str, Any]:
     """Tạo Custom Widget bảng lưu trữ, lọc và xuất báo cáo điểm danh đa phòng."""
     data_keys = [
         make_data_key(key, TELEMETRY_KEY_LABELS.get(key, key), key_type="timeseries")
         for key in TELEMETRY_KEYS
+    ]
+    resolved_aliases = (alias_ids,) if isinstance(alias_ids, str) else tuple(alias_ids)
+    datasources = [
+        {
+            "type": "entity",
+            "entityAliasId": alias_id,
+            "dataKeys": [dict(dk) for dk in data_keys],
+        }
+        for alias_id in resolved_aliases
     ]
     return {
         "id": widget_id,
@@ -98,13 +112,7 @@ def make_attendance_storage_widget(widget_id: str, alias_id: str, fqn: str) -> d
             "title": "Kho Lưu Trữ & Quản Lý Điểm Danh IoT",
             "showTitle": False,
             "useDashboardTimewindow": True,
-            "datasources": [
-                {
-                    "type": "entity",
-                    "entityAliasId": alias_id,
-                    "dataKeys": data_keys,
-                }
-            ],
+            "datasources": datasources,
             "settings": {},
         },
     }

@@ -23,7 +23,7 @@ Dự án thực hành môn **Công nghệ Internet of Things Hiện đại (UIT 
 
 ## 2. Cấu trúc thư mục
 
-- `config/roster.json`: Danh sách Phòng học, Sinh viên tiếng Việt có dấu và `label_map` ánh xạ nhãn AI.
+- `config/roster.json`: Danh sách Phòng học, Cổng cảnh báo `Unassigned-Gate`, Sinh viên tiếng Việt có dấu, `label_map` ánh xạ nhãn AI và `student_rooms` tự phân phòng theo khuôn mặt.
 - `common/`: Hằng số topic Kafka, khóa Telemetry và bộ nạp kiểm tra `roster.py`.
 - `core/`: Chuẩn hóa thời gian, Cooldown 30s, gom bản ghi lưu trữ, lọc/xuất CSV & Excel (`.xlsx`), MTCNN (`mtcnn_nets.py`, `mtcnn_detect.py`) và engine nhận diện (`MockRecognizer` + `FacenetRecognizer`).
 - `scripts/`: Trình kiểm định `agy-verify.ps1`, `setup_lab5_assets.py` (trích xuất model/ảnh Lab 05) và `start_lan_kafka.ps1` (tự nhận diện IP Wi-Fi/Hotspot cho Kafka Dual-Listener).
@@ -105,11 +105,11 @@ Dự án đã tích hợp sẵn toàn bộ các thư viện AI trong `requiremen
    ```powershell
    python -m cloud.recognition_server --bootstrap 127.0.0.1:9092 --tb-url http://localhost:9090 --mode facenet --cooldown 30
    ```
-3. **Gửi ảnh thật đa phòng không cần `student_hint`** (Terminal 2):
+3. **Gửi ảnh thật đa phòng (tự suy `Room ID` từ khuôn mặt, không cần `--rooms`)** (Terminal 2):
    ```powershell
-   python -m edge.camera_client --bootstrap 127.0.0.1:9092 --rooms "Room-C101,Room-C102,Room-E301" --images samples/faces/raw --max-dim 800 --interval 1.0 --timeout 90 --out-image exports/latest_facenet_result.jpg
+   python -m edge.camera_client --bootstrap 127.0.0.1:9092 --images samples/faces/raw --max-dim 800 --interval 1.0 --timeout 90 --out-image exports/latest_facenet_result.jpg
    ```
-   - Kết quả kiểm thử thực tế với ảnh gốc 3 thành viên cho độ tin cậy `98.8% – 99.6%` (`VERIFIED`), tự động chống ghi trùng trong cửa sổ 30 giây và hiển thị tiếng Việt có dấu trực tiếp trên Custom Widget ThingsBoard.
+   - Server tự động ánh xạ `Hồ Hoàng Tiến → Room-C101`, `Lê Văn Thiết → Room-C102`, `Nguyễn Võ Minh Trí → Room-E301`; người lạ `Unknown` trả về `room_id = "NULL"` và lưu cảnh báo trên thiết bị `Unassigned-Gate` (`attendance_gate`), không cộng `"NULL"` vào KPI Số phòng trên ThingsBoard.
 
 ---
 
@@ -135,9 +135,9 @@ Hệ thống sử dụng kiến trúc **Kafka Dual-Listener**: Server trên PC l
    *(Script `start_lan_kafka.ps1` sẽ tự động đọc IPv4 trên card Wi-Fi đang kết nối Hotspot, cấu hình lại Kafka và in sẵn câu lệnh có chứa IP để copy sang Raspberry Pi 4).*
 4. **Trên Raspberry Pi 4 (qua SSH/PuTTY, cắm USB Camera vào cổng USB)**:
    ```bash
-   python3 -m edge.camera_client --bootstrap <IP_HOTSPOT_PC>:9092 --use-camera --interactive --rooms Room-C101
+   python3 -m edge.camera_client --bootstrap <IP_HOTSPOT_PC>:9092 --use-camera --interactive --timeout 90
    ```
-   - Nhấn `[Enter]` để chụp khung hình từ USB Camera (tự xả 5 frame đệm cũ, thu nhỏ `<= 800px` ~70 KB), gửi qua Hotspot tới PC nhận diện và hiển thị tên sinh viên + độ trễ khứ hồi (`RTT ms`) ngay trên terminal Pi. Gõ `q` để thoát.
+   - Nhấn `[Enter]` để chụp khung hình từ USB Camera (tự xả 5 frame đệm cũ, thu nhỏ `<= 800px` ~70 KB), gửi qua Hotspot tới PC nhận diện tự phân phòng (`Unknown -> NULL`) và hiển thị mã phòng + tên sinh viên + độ trễ khứ hồi (`RTT ms`) ngay trên terminal Pi. Có thể gõ mã phòng cụ thể để ghi đè khi test, hoặc gõ `q` để thoát.
 
 ### Dọn bản ghi cũ ngoài danh sách `roster.json` trên ThingsBoard
 ```powershell

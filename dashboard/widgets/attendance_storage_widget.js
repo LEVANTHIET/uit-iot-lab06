@@ -157,12 +157,19 @@ function filterRecords(rows, roomVal, studentVal, statusVal, queryVal) {
   });
 }
 
+function isAssignedRoom(roomId) {
+  const normalized = String(roomId == null ? '' : roomId).trim().toUpperCase();
+  return normalized !== '' && normalized !== 'NULL' && normalized !== 'UNASSIGNED-GATE';
+}
+
 function updateKpis(els, rows) {
   const roomSet = new Set();
   let verifiedCount = 0;
   let unknownCount = 0;
   rows.forEach((r) => {
-    roomSet.add(r.roomId);
+    if (isAssignedRoom(r.roomId)) {
+      roomSet.add(r.roomId);
+    }
     if (r.status === 'VERIFIED') {
       verifiedCount += 1;
     } else {
@@ -178,13 +185,14 @@ function updateKpis(els, rows) {
 
 function renderRowHtml(row) {
   const isVerified = row.status === 'VERIFIED';
+  const roomCls = isAssignedRoom(row.roomId) ? 'tb-room-badge' : 'tb-room-badge tb-room-badge-null';
   const studentCls = isVerified ? 'tb-student-name' : 'tb-student-name tb-student-unknown';
   const statusCls = isVerified ? 'tb-status-pill tb-status-verified' : 'tb-status-pill tb-status-unknown';
   const fillCls = row.confidencePct >= 60 ? 'tb-conf-fill' : 'tb-conf-fill tb-conf-fill-low';
   const widthPct = row.confidencePct.toFixed(1);
   return `<tr>`
     + `<td class="tb-cell-time">${escapeHtml(row.timestamp)}</td>`
-    + `<td><span class="tb-room-badge">${escapeHtml(row.roomId)}</span></td>`
+    + `<td><span class="${roomCls}">${escapeHtml(row.roomId)}</span></td>`
     + `<td class="${studentCls}">${escapeHtml(row.studentName)}</td>`
     + `<td><div class="tb-conf-wrap"><div class="tb-conf-bar">`
     + `<div class="${fillCls}" style="width:${widthPct}%"></div></div>`

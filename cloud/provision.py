@@ -36,32 +36,37 @@ def wait_for_thingsboard(base_url: str, timeout_sec: int = 300) -> None:
     raise TimeoutError(f"ThingsBoard tại {base_url} không phản hồi sau {timeout_sec} giây.")
 
 
+def _provision_single_device(
+    client: ThingsBoardClient,
+    spec: Any,
+    device_type: str,
+) -> str:
+    """Khởi tạo một thiết bị ThingsBoard và lưu thuộc tính SERVER_SCOPE, CLIENT_SCOPE."""
+    device = client.ensure_device(
+        name=spec.room_id,
+        label=spec.label,
+        access_token=spec.access_token,
+        device_type=device_type,
+    )
+    device_id = str(device["id"]["id"])
+    client.save_device_attributes(
+        device_id,
+        {"room_id": spec.room_id, "building": spec.building, "capacity": spec.capacity},
+        scope="SERVER_SCOPE",
+    )
+    client.send_client_attributes(
+        spec.access_token,
+        {"building": spec.building, "room_label": spec.label},
+    )
+    return device_id
+
+
 def _provision_rooms(client: ThingsBoardClient, roster: RosterConfig) -> dict[str, str]:
-    """Khởi tạo thiết bị phòng học và lưu thuộc tính SERVER_SCOPE, CLIENT_SCOPE."""
-    room_device_ids: dict[str, str] = {}
-    for room in roster.rooms:
-        device = client.ensure_device(
-            name=room.room_id,
-            label=room.label,
-            access_token=room.access_token,
-            device_type=roster.device_type,
-        )
-        device_id = str(device["id"]["id"])
-        room_device_ids[room.room_id] = device_id
-        client.save_device_attributes(
-            device_id,
-            {
-                "room_id": room.room_id,
-                "building": room.building,
-                "capacity": room.capacity,
-            },
-            scope="SERVER_SCOPE",
-        )
-        client.send_client_attributes(
-            room.access_token,
-            {"building": room.building, "room_label": room.label},
-        )
-    return room_device_ids
+    """Khởi tạo thiết bị phòng học theo danh sách roster.rooms."""
+    return {
+        room.room_id: _provision_single_device(client, room, roster.device_type)
+        for room in roster.rooms
+    }
 
 
 def _resolve_custom_fqn(widget: dict[str, Any], fqns: dict[str, str]) -> str:
@@ -83,6 +88,11 @@ def provision_all(
     active_roster = roster or load_roster()
     client.login(username, password)
     room_ids_map = _provision_rooms(client, active_roster)
+    gate_device_id = _provision_single_device(
+        client,
+        active_roster.unassigned_gate,
+        active_roster.gate_device_type,
+    )
 
     bundle = client.ensure_widgets_bundle(build_widget_bundle_payload())
     widget = client.ensure_widget_type(build_custom_widget_payload())
@@ -95,6 +105,7 @@ def provision_all(
         room_device_ids=room_ids_map,
         device_type=active_roster.device_type,
         widget_fqns=fqns,
+        gate_device_type=active_roster.gate_device_type,
     )
     dashboard = client.ensure_dashboard(dashboard_payload)
     dash_id = str(dashboard["id"]["id"])
@@ -106,7 +117,11 @@ def provision_all(
         json.dumps(dashboard_payload, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
-    return {"room_device_ids": room_ids_map, "dashboard_id": dash_id}
+    return {
+        "room_device_ids": room_ids_map,
+        "unassigned_gate_id": gate_device_id,
+        "dashboard_id": dash_id,
+    }
 
 
 def _build_parser() -> argparse.ArgumentParser:

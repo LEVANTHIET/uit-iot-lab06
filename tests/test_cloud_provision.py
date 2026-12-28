@@ -13,7 +13,14 @@ from cloud.cleanup_records import prune_non_roster_records
 from cloud.export_cli import collect_and_export
 from cloud.provision import provision_all
 from cloud.tb_client import ThingsBoardClient
-from common.constants import DEVICE_TYPE_ATTENDANCE_ROOM, RoomSpec, STATUS_VERIFIED
+from common.constants import (
+    DEVICE_TYPE_ATTENDANCE_ROOM,
+    RoomSpec,
+    STATUS_UNKNOWN,
+    STATUS_VERIFIED,
+    UNASSIGNED_ROOM_ID,
+    UNKNOWN_STUDENT,
+)
 from common.roster import RosterConfig
 
 
@@ -176,9 +183,10 @@ class TestThingsBoardClientAndProvision(unittest.TestCase):
             )
             self.assertEqual(len(summary["room_device_ids"]), 4)
             self.assertEqual(set(summary["room_device_ids"].keys()), set(roster.room_ids()))
+            self.assertTrue(summary["unassigned_gate_id"])
             self.assertEqual(summary["dashboard_id"], "dash-1")
             self.assertTrue((Path(tmp) / "thingsboard_dashboard.json").is_file())
-            self.assertEqual(len(server.attr_posts), 4)
+            self.assertEqual(len(server.attr_posts), 5)
 
 
 class TestCollectAndExportCli(unittest.TestCase):
@@ -190,6 +198,7 @@ class TestCollectAndExportCli(unittest.TestCase):
         client.get_device_by_name.side_effect = [
             {"id": {"id": "dev-d101"}, "name": "Room-D101"},
             {"id": {"id": "dev-d102"}, "name": "Room-D102"},
+            {"id": {"id": "dev-gate"}, "name": "Unassigned-Gate"},
         ]
         client.fetch_device_timeseries.side_effect = [
             {
@@ -206,6 +215,13 @@ class TestCollectAndExportCli(unittest.TestCase):
                 "confidence": [{"ts": 1797304500000, "value": "0.91"}],
                 "status": [{"ts": 1797304500000, "value": STATUS_VERIFIED}],
             },
+            {
+                "timestamp": [{"ts": 1797304700000, "value": "10:18:20 15/12/2026"}],
+                "room_id": [{"ts": 1797304700000, "value": UNASSIGNED_ROOM_ID}],
+                "student_name": [{"ts": 1797304700000, "value": UNKNOWN_STUDENT}],
+                "confidence": [{"ts": 1797304700000, "value": "0.0"}],
+                "status": [{"ts": 1797304700000, "value": STATUS_UNKNOWN}],
+            },
         ]
         with tempfile.TemporaryDirectory() as tmp:
             csv_file = Path(tmp) / "out.csv"
@@ -217,18 +233,17 @@ class TestCollectAndExportCli(unittest.TestCase):
                 csv_path=csv_file,
                 xlsx_path=xlsx_file,
             )
-            self.assertEqual(len(rows), 2)
-            self.assertEqual(rows[0].room_id, "Room-D101")
+            self.assertEqual(len(rows), 3)
+            self.assertEqual(rows[0].room_id, UNASSIGNED_ROOM_ID)
+            self.assertEqual(rows[1].room_id, "Room-D101")
             self.assertTrue(csv_file.is_file())
             self.assertTrue(xlsx_file.is_file())
             wb = load_workbook(xlsx_file)
-            self.assertEqual(wb.active.max_row, 3)
+            self.assertEqual(wb.active.max_row, 4)
 
-    def test_prune_non_roster_records_deletes_outliers_and_keeps_lab5(self) -> None:
-        roster = _make_custom_roster(1)
-        client = MagicMock(spec=ThingsBoardClient)
-        client.get_device_by_name.return_value = {"id": {"id": "dev-d101"}, "name": "Room-D101"}
-        client.fetch_device_timeseries.return_value = {
+    def _sample_prune_payloads(self) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Tạo dữ liệu timeseries giả lập cho phòng học và cổng Unassigned-Gate."""
+        room_ts = {
             "timestamp": [
                 {"ts": 1797304600000, "value": "10:16:40 15/12/2026"},
                 {"ts": 1797304500000, "value": "10:15:00 15/12/2026"},
@@ -255,9 +270,26 @@ class TestCollectAndExportCli(unittest.TestCase):
                 {"ts": 1797304400000, "value": "UNKNOWN"},
             ],
         }
+        gate_ts = {
+            "timestamp": [{"ts": 1797304300000, "value": "10:11:40 15/12/2026"}],
+            "room_id": [{"ts": 1797304300000, "value": UNASSIGNED_ROOM_ID}],
+            "student_name": [{"ts": 1797304300000, "value": UNKNOWN_STUDENT}],
+            "confidence": [{"ts": 1797304300000, "value": "0.0"}],
+            "status": [{"ts": 1797304300000, "value": STATUS_UNKNOWN}],
+        }
+        return room_ts, gate_ts
+
+    def test_prune_non_roster_records_deletes_outliers_and_keeps_lab5(self) -> None:
+        roster = _make_custom_roster(1)
+        client = MagicMock(spec=ThingsBoardClient)
+        client.get_device_by_name.side_effect = [
+            {"id": {"id": "dev-d101"}, "name": "Room-D101"},
+            {"id": {"id": "dev-gate"}, "name": "Unassigned-Gate"},
+        ]
+        client.fetch_device_timeseries.side_effect = list(self._sample_prune_payloads())
         summary = prune_non_roster_records(client, roster, hours=24, keep_unknown=False)
-        self.assertEqual(summary, {"checked": 3, "deleted": 2, "remaining": 1})
-        self.assertEqual(client.delete_device_timeseries_range.call_count, 2)
+        self.assertEqual(summary, {"checked": 4, "deleted": 3, "remaining": 1})
+        self.assertEqual(client.delete_device_timeseries_range.call_count, 3)
         client.send_client_attributes.assert_called_once()
         attrs = client.send_client_attributes.call_args[0][1]
         self.assertEqual(attrs["last_student"], "Hồ Hoàng Tiến")
