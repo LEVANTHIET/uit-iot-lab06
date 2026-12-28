@@ -70,7 +70,22 @@ class TestAttendanceFormattingAndEvents(unittest.TestCase):
 
 
 class TestAttendanceDeduplicator(unittest.TestCase):
-    """Kiểm chứng cổng chống ghi trùng 30 giây bằng Property-Based Testing."""
+    """Kiểm chứng cổng giới hạn cửa sổ trượt 5 lần / 60s và chế độ cooldown đơn 30s."""
+
+    @given(
+        base_ts=st.integers(min_value=1700000000000, max_value=1900000000000),
+        step_ms=st.integers(min_value=1, max_value=10000),
+    )
+    def test_sliding_window_five_attempts_in_60s(
+        self,
+        base_ts: int,
+        step_ms: int,
+    ) -> None:
+        dedup = AttendanceDeduplicator()
+        for idx in range(5):
+            self.assertTrue(dedup.should_store("Room-C101", "Lê Văn Thiết", base_ts + idx * step_ms))
+        self.assertFalse(dedup.should_store("Room-C101", "Lê Văn Thiết", base_ts + 5 * step_ms))
+        self.assertTrue(dedup.should_store("Room-C101", "Lê Văn Thiết", base_ts + 60000))
 
     @given(
         base_ts=st.integers(min_value=1700000000000, max_value=1900000000000),
@@ -83,13 +98,13 @@ class TestAttendanceDeduplicator(unittest.TestCase):
         delta_short: int,
         delta_long: int,
     ) -> None:
-        dedup = AttendanceDeduplicator(cooldown_sec=30.0)
+        dedup = AttendanceDeduplicator(cooldown_sec=30.0, max_attempts=1)
         self.assertTrue(dedup.should_store("Room-C101", "Lê Văn Thiết", base_ts))
         self.assertFalse(dedup.should_store("Room-C101", "Lê Văn Thiết", base_ts + delta_short))
         self.assertTrue(dedup.should_store("Room-C101", "Lê Văn Thiết", base_ts + delta_long))
 
     def test_different_room_or_student_stored_immediately(self) -> None:
-        dedup = AttendanceDeduplicator(cooldown_sec=30.0)
+        dedup = AttendanceDeduplicator(cooldown_sec=30.0, max_attempts=1)
         base_ts = 1797304530000
         self.assertTrue(dedup.should_store("Room-C101", "Lê Văn Thiết", base_ts))
         self.assertTrue(dedup.should_store("Room-C102", "Lê Văn Thiết", base_ts + 1000))
@@ -104,7 +119,7 @@ class TestAttendanceDeduplicator(unittest.TestCase):
         base_ts: int,
         delta_short: int,
     ) -> None:
-        dedup = AttendanceDeduplicator(cooldown_sec=30.0)
+        dedup = AttendanceDeduplicator(cooldown_sec=30.0, max_attempts=1)
         self.assertTrue(dedup.should_store("Room-E301", "Unknown", base_ts))
         self.assertFalse(dedup.should_store("Room-E301", "  unknown ", base_ts + delta_short))
         self.assertTrue(dedup.should_store("Room-E301", None, base_ts + 30000))
@@ -112,6 +127,8 @@ class TestAttendanceDeduplicator(unittest.TestCase):
     def test_negative_cooldown_rejected(self) -> None:
         with self.assertRaises(ValueError):
             AttendanceDeduplicator(cooldown_sec=-1.0)
+        with self.assertRaises(ValueError):
+            AttendanceDeduplicator(max_attempts=0)
 
 
 if __name__ == "__main__":

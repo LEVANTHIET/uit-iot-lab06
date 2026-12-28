@@ -9,6 +9,7 @@ import yaml
 
 from common.constants import (
     DEFAULT_COOLDOWN_SEC,
+    DEFAULT_MAX_ATTEMPTS,
     DEVICE_TYPE_ATTENDANCE_GATE,
     DEVICE_TYPE_ATTENDANCE_ROOM,
     UNASSIGNED_DEVICE_NAME,
@@ -78,6 +79,7 @@ class TestRosterConfig(unittest.TestCase):
         roster = load_roster()
         self.assertEqual(roster.device_type, DEVICE_TYPE_ATTENDANCE_ROOM)
         self.assertEqual(roster.default_cooldown_sec, DEFAULT_COOLDOWN_SEC)
+        self.assertEqual(roster.max_attempts_per_window, DEFAULT_MAX_ATTEMPTS)
         self.assertEqual(roster.room_ids(), ("Room-C101", "Room-C102", "Room-E301"))
         self.assertEqual(
             roster.students,
@@ -138,6 +140,7 @@ class TestRosterConfig(unittest.TestCase):
         custom_data = {
             "device_type": "attendance_room",
             "default_cooldown_sec": 45,
+            "max_attempts_per_window": 3,
             "rooms": [
                 {
                     "room_id": "Room-B204",
@@ -160,6 +163,7 @@ class TestRosterConfig(unittest.TestCase):
             cfg_path = _write_temp_roster(Path(tmp), custom_data)
             roster = load_roster(cfg_path)
             self.assertEqual(roster.default_cooldown_sec, 45)
+            self.assertEqual(roster.max_attempts_per_window, 3)
             self.assertEqual(roster.room_ids(), ("Room-B204", "Room-C105"))
             self.assertEqual(roster.students, ("Hồ Hoàng Tiến", "Lê Văn Thiết"))
             self.assertEqual(roster.resolve_room(None).room_id, "Room-B204")
@@ -196,6 +200,11 @@ class TestRosterConfig(unittest.TestCase):
             "rooms": [{"room_id": "Room-C101", "access_token": "KEY_1"}],
             "students": [],
         }
+        bad_attempts = {
+            "rooms": [{"room_id": "Room-C101", "access_token": "KEY_1"}],
+            "students": ["Lê Văn Thiết"],
+            "max_attempts_per_window": 0,
+        }
         with tempfile.TemporaryDirectory() as tmp:
             p1 = _write_temp_roster(Path(tmp), empty_rooms)
             with self.assertRaises(ValueError):
@@ -203,6 +212,9 @@ class TestRosterConfig(unittest.TestCase):
             p2 = _write_temp_roster(Path(tmp), empty_students)
             with self.assertRaises(ValueError):
                 load_roster(p2)
+            p3 = _write_temp_roster(Path(tmp), bad_attempts)
+            with self.assertRaises(ValueError):
+                load_roster(p3)
 
 
 if __name__ == "__main__":

@@ -1,7 +1,8 @@
 {
   "device_type": "attendance_room",
   "gate_device_type": "attendance_gate",
-  "default_cooldown_sec": 30,
+  "default_cooldown_sec": 60,
+  "max_attempts_per_window": 5,
   "unassigned_gate": {
     "room_id": "Unassigned-Gate",
     "label": "Cổng Kiosk Chưa Phân Phòng",

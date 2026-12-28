@@ -250,3 +250,11 @@ class FacenetRecognizer:
         if face_rgb is None:
             return RecognitionResult(student_name=UNKNOWN_STUDENT, confidence=0.0)
         return self._predict_face(face_rgb)
+
+    def warmup(self) -> None:
+        """Nạp sẵn đồ thị TensorFlow, MTCNN và chạy nháp 1 khung để khử trễ lần đầu."""
+        self._ensure_runtime_ready()
+        dummy = Image.new("RGB", (FACENET_INPUT_SIZE, FACENET_INPUT_SIZE), (128, 128, 128))
+        buf = io.BytesIO()
+        dummy.save(buf, format="JPEG", quality=85)
+        self.recognize(buf.getvalue())

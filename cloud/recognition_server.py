@@ -46,6 +46,7 @@ class AttendanceProcessor:
         recognizer: Any,
         tb_client: ThingsBoardClient | None,
         cooldown_sec: float | None = None,
+        max_attempts: int | None = None,
     ) -> None:
         self.roster = roster
         self.recognizer = recognizer
@@ -53,7 +54,13 @@ class AttendanceProcessor:
         effective_cooldown = (
             float(roster.default_cooldown_sec) if cooldown_sec is None else float(cooldown_sec)
         )
-        self.deduplicator = AttendanceDeduplicator(cooldown_sec=effective_cooldown)
+        effective_max = (
+            int(roster.max_attempts_per_window) if max_attempts is None else int(max_attempts)
+        )
+        self.deduplicator = AttendanceDeduplicator(
+            cooldown_sec=effective_cooldown,
+            max_attempts=effective_max,
+        )
 
     def _push_to_thingsboard(self, room: RoomSpec, event: AttendanceEvent) -> None:
         """Gửi telemetry điểm danh và cập nhật client attributes cho phòng học."""
@@ -116,12 +123,15 @@ class AttendanceProcessor:
 def _create_recognizer(args: argparse.Namespace, roster: RosterConfig) -> Any:
     """Khởi tạo bộ nhận diện theo chế độ mock hoặc facenet."""
     if args.mode == "facenet":
-        return FacenetRecognizer(
+        recognizer = FacenetRecognizer(
             model_pb_path=Path(args.model_pb),
             classifier_pkl_path=Path(args.classifier_pkl),
             align_dir=Path(args.align_dir),
             label_map=roster.label_map_dict(),
         )
+        print("[SERVER] Đang nạp sẵn mô hình FaceNet + MTCNN...", flush=True)
+        recognizer.warmup()
+        return recognizer
     return MockRecognizer(roster.students)
 
 
@@ -198,7 +208,8 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--bootstrap", default=DEFAULT_KAFKA_BOOTSTRAP, help="Kafka bootstrap server")
     parser.add_argument("--tb-url", default=DEFAULT_TB_URL, help="Địa chỉ ThingsBoard CE")
     parser.add_argument("--roster", default=None, help="Đường dẫn tệp roster.json")
-    parser.add_argument("--cooldown", type=float, default=None, help="Thời gian chống ghi trùng (giây)")
+    parser.add_argument("--cooldown", type=float, default=None, help="Cửa sổ thời gian giới hạn lưu điểm danh (giây, mặc định 60s)")
+    parser.add_argument("--max-attempts", type=int, default=None, help="Số lần lưu tối đa mỗi người trong cửa sổ thời gian (mặc định 5)")
     parser.add_argument("--mode", choices=("mock", "facenet"), default="mock", help="Chế độ nhận diện")
     parser.add_argument("--max-messages", type=int, default=0, help="Số bản tin tối đa (0 = vô hạn)")
     parser.add_argument("--model-pb", default="models/20180402-114759.pb", help="Tệp FaceNet .pb")
@@ -218,6 +229,7 @@ def main() -> None:
         recognizer=recognizer,
         tb_client=tb_client,
         cooldown_sec=args.cooldown,
+        max_attempts=args.max_attempts,
     )
     run_kafka_server(
         bootstrap_servers=args.bootstrap,

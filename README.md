@@ -13,7 +13,7 @@ Dự án thực hành môn **Công nghệ Internet of Things Hiện đại (UIT 
   - `zookeeper` (`bitnamilegacy/zookeeper:3.9.3-debian-12-r22`, cổng `2181`) và `kafka` (`bitnamilegacy/kafka:3.3.2`, cổng `9092`, giữ nguyên đường dẫn `/opt/bitnami/kafka/bin/kafka-topics.sh` theo tài liệu Lab 06).
 - **Tầng Xử lý & Lõi Nghiệp vụ (`cloud/` + `core/`)**:
   - `cloud/recognition_server.py`: Nhận ảnh từ `send_image`, chạy nhận diện (`mock` nhẹ mặc định hoặc adapter `facenet` tùy chọn cho mô hình Lab 05), đóng dấu `Room ID | Student Name | Timestamp` gửi về `receive_result`.
-  - `core/attendance.py`: Chuẩn hóa `Timestamp` đúng định dạng `HH:MM:SS DD/MM/YYYY` (`h:m:s d/m/y`), cổng chống ghi trùng thông minh **Cooldown `30s`** theo khóa `(room_id, student_name)` (giữ lại cả nhật ký `Unknown` để đối soát ra vào) và đóng gói Telemetry khóa cứng cùng mốc `ts`.
+  - `core/attendance.py`: Chuẩn hóa `Timestamp` đúng định dạng `HH:MM:SS DD/MM/YYYY` (`h:m:s d/m/y`), cổng giới hạn tần suất cửa sổ trượt mặc định **5 lần / 60 giây** theo khóa `(room_id, student_name)` (giữ lại cả nhật ký `Unknown` để đối soát ra vào) và đóng gói Telemetry khóa cứng cùng mốc `ts`.
 - **Nền tảng Lưu trữ IoT (`ThingsBoard CE 3.8.1` — `dashboard/` + `cloud/provision.py`)**:
   - Mỗi Phòng học trong `config/roster.json` được đồng bộ thành một Device độc lập có `type = "attendance_room"` (mặc định: `Room-C101`, `Room-C102`, `Room-E301`).
   - **Entity Alias Động (`deviceType = attendance_room`)**: Tự động nhận diện mọi phòng mới trên Dashboard mà không cần cấu hình lại Widget.
@@ -25,7 +25,7 @@ Dự án thực hành môn **Công nghệ Internet of Things Hiện đại (UIT 
 
 - `config/roster.json`: Danh sách Phòng học, Cổng cảnh báo `Unassigned-Gate`, Sinh viên tiếng Việt có dấu, `label_map` ánh xạ nhãn AI và `student_rooms` tự phân phòng theo khuôn mặt.
 - `common/`: Hằng số topic Kafka, khóa Telemetry và bộ nạp kiểm tra `roster.py`.
-- `core/`: Chuẩn hóa thời gian, Cooldown 30s, gom bản ghi lưu trữ, lọc/xuất CSV & Excel (`.xlsx`), MTCNN (`mtcnn_nets.py`, `mtcnn_detect.py`) và engine nhận diện (`MockRecognizer` + `FacenetRecognizer`).
+- `core/`: Chuẩn hóa thời gian, cửa sổ trượt 5 lần / 60s, gom bản ghi lưu trữ, lọc/xuất CSV & Excel (`.xlsx`), MTCNN (`mtcnn_nets.py`, `mtcnn_detect.py`) và engine nhận diện (`MockRecognizer` + `FacenetRecognizer` hỗ trợ `warmup()`).
 - `scripts/`: Trình kiểm định `agy-verify.ps1`, `setup_lab5_assets.py` (trích xuất model/ảnh Lab 05) và `start_lan_kafka.ps1` (tự nhận diện IP Wi-Fi/Hotspot cho Kafka Dual-Listener).
 - `dashboard/`: Custom Widget (`HTML/CSS/JS`) và bộ đóng gói Widget Bundle + Dashboard JSON cho ThingsBoard CE.
 - `cloud/`: REST/Telemetry Client gọi ThingsBoard, `provision.py` khởi tạo tự động, `recognition_server.py`, `cleanup_records.py` (dọn bản ghi ngoài danh sách) và `export_cli.py`.
@@ -65,9 +65,9 @@ python -m cloud.provision --url http://localhost:9090 --wait
 - Mở Dashboard: **`UIT Lab 06 - Nền Tảng Lưu Trữ & Quản Lý Điểm Danh IoT`**
 
 ### Bước 4: Chạy luồng Điểm danh Hai chiều qua Kafka & Lưu trữ ThingsBoard
-Mở Terminal 1 chạy Server nhận diện & đẩy lưu trữ (Cooldown mặc định `30s`, có thể chỉnh nhanh qua `--cooldown`):
+Mở Terminal 1 chạy Server nhận diện & đẩy lưu trữ (mặc định **5 lần / 60 giây**, có thể chỉnh nhanh qua `--cooldown` và `--max-attempts`):
 ```powershell
-python -m cloud.recognition_server --bootstrap 127.0.0.1:9092 --tb-url http://localhost:9090 --cooldown 30
+python -m cloud.recognition_server --bootstrap 127.0.0.1:9092 --tb-url http://localhost:9090 --cooldown 60 --max-attempts 5
 ```
 
 Mở Terminal 2 chạy Client gửi ảnh đa phòng và nhận kết quả trả về:
@@ -103,7 +103,7 @@ Dự án đã tích hợp sẵn toàn bộ các thư viện AI trong `requiremen
    ```
 2. **Khởi chạy Server nhận diện chế độ `facenet`** (Terminal 1):
    ```powershell
-   python -m cloud.recognition_server --bootstrap 127.0.0.1:9092 --tb-url http://localhost:9090 --mode facenet --cooldown 30
+   python -m cloud.recognition_server --bootstrap 127.0.0.1:9092 --tb-url http://localhost:9090 --mode facenet --cooldown 60 --max-attempts 5
    ```
 3. **Gửi ảnh thật đa phòng (tự suy `Room ID` từ khuôn mặt, không cần `--rooms`)** (Terminal 2):
    ```powershell
@@ -133,7 +133,7 @@ Hệ thống sử dụng kiến trúc **Kafka Dual-Listener**: Server trên PC l
 3. **Trên máy PC — tự động bắt IP Hotspot & khởi chạy Kafka + Server**:
    ```powershell
    .\scripts\start_lan_kafka.ps1
-   python -m cloud.recognition_server --bootstrap 127.0.0.1:29092 --tb-url http://localhost:9090 --mode facenet --cooldown 30
+   python -m cloud.recognition_server --bootstrap 127.0.0.1:29092 --tb-url http://localhost:9090 --mode facenet --cooldown 60 --max-attempts 5
    ```
    *(Script `start_lan_kafka.ps1` sẽ tự động đọc IPv4 trên card Wi-Fi đang kết nối Hotspot, cấu hình lại Kafka và in sẵn câu lệnh có chứa IP để copy sang Raspberry Pi 4).*
 4. **Trên Raspberry Pi 4 (qua SSH/PuTTY, gắn Pi Camera CSI hoặc USB Camera)**:

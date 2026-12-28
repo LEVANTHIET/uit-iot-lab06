@@ -7,6 +7,7 @@ from typing import Any
 from common.constants import (
     AttendanceEvent,
     DEFAULT_COOLDOWN_SEC,
+    DEFAULT_MAX_ATTEMPTS,
     KEY_CONFIDENCE,
     KEY_ROOM_ID,
     KEY_STATUS,
@@ -76,19 +77,35 @@ def build_tb_telemetry_payload(event: AttendanceEvent) -> dict[str, Any]:
 
 
 class AttendanceDeduplicator:
-    """Cổng chống ghi trùng sự kiện điểm danh theo cặp (room_id, student_name)."""
+    """Cổng giới hạn tần suất lưu điểm danh theo cửa sổ trượt cho từng (room_id, student_name)."""
 
-    def __init__(self, cooldown_sec: float = float(DEFAULT_COOLDOWN_SEC)) -> None:
+    def __init__(
+        self,
+        cooldown_sec: float = float(DEFAULT_COOLDOWN_SEC),
+        max_attempts: int = DEFAULT_MAX_ATTEMPTS,
+    ) -> None:
         if cooldown_sec < 0:
             raise ValueError("cooldown_sec không được là số âm.")
-        self._cooldown_ms = int(cooldown_sec * 1000)
-        self._last_stored: dict[tuple[str, str], int] = {}
+        if int(max_attempts) <= 0:
+            raise ValueError("max_attempts phải là số nguyên dương.")
+        self._window_ms = int(cooldown_sec * 1000)
+        self._max_attempts = int(max_attempts)
+        self._history: dict[tuple[str, str], list[int]] = {}
 
     def should_store(self, room_id: str, student_name: str | None, ts_ms: int) -> bool:
-        """Trả về True nếu đủ điều kiện lưu bản ghi mới và cập nhật mốc gần nhất."""
+        """Cho phép lưu tối đa max_attempts lần trong cửa sổ cooldown_sec cho mỗi người."""
         key = (room_id.strip(), normalize_student_name(student_name))
-        last_ts = self._last_stored.get(key)
-        if last_ts is None or (ts_ms - last_ts) >= self._cooldown_ms:
-            self._last_stored[key] = ts_ms
+        if self._window_ms == 0:
+            self._history[key] = [ts_ms]
             return True
-        return False
+        recent = [
+            prev_ts
+            for prev_ts in self._history.get(key, ())
+            if (ts_ms - prev_ts) < self._window_ms
+        ]
+        if len(recent) >= self._max_attempts:
+            self._history[key] = recent
+            return False
+        recent.append(ts_ms)
+        self._history[key] = recent
+        return True

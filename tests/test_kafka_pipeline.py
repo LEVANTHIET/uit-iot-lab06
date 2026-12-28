@@ -190,7 +190,7 @@ class TestArchitectureBoundaryAndMedia(unittest.TestCase):
 
 
 class TestAttendanceProcessorPipeline(unittest.TestCase):
-    """Kiểm chứng luồng xử lý AttendanceProcessor kết hợp cooldown 30s và ThingsBoard."""
+    """Kiểm chứng luồng xử lý AttendanceProcessor với cửa sổ 5 lần / 60s và ThingsBoard."""
 
     def setUp(self) -> None:
         self.roster = load_roster()
@@ -200,7 +200,6 @@ class TestAttendanceProcessorPipeline(unittest.TestCase):
             roster=self.roster,
             recognizer=self.recognizer,
             tb_client=self.tb_client,
-            cooldown_sec=30.0,
         )
         self.frame = generate_sample_frame("Room-C101")
 
@@ -238,13 +237,6 @@ class TestAttendanceProcessorPipeline(unittest.TestCase):
             self.tb_client.send_telemetry.call_args[0][0],
             self.roster.unassigned_gate.access_token,
         )
-
-        unk_dup = self.processor.process_message(
-            self.frame,
-            headers={"student_hint": UNKNOWN_STUDENT},
-            ts_ms=base_ts + 10000,
-        )
-        self.assertFalse(unk_dup["stored"])
         self.assertEqual(self.tb_client.send_telemetry.call_count, 4)
 
     def test_explicit_room_override_for_verified_student(self) -> None:
@@ -263,45 +255,40 @@ class TestAttendanceProcessorPipeline(unittest.TestCase):
             self.roster.get_room("Room-E301").access_token,
         )
 
-    def test_deduplication_blocks_within_30s_and_allows_other_room_student_or_after_30s(self) -> None:
+    def test_sliding_window_allows_5_scans_within_60s_and_blocks_6th(self) -> None:
         base_ts = 1797304530000
-        first = self.processor.process_message(
+        for idx in range(5):
+            outcome = self.processor.process_message(
+                self.frame,
+                headers={"room_id": "Room-C101", "student_hint": "Lê Văn Thiết"},
+                ts_ms=base_ts + idx * 10000,
+            )
+            self.assertTrue(outcome["stored"])
+        self.assertEqual(self.tb_client.send_telemetry.call_count, 5)
+
+        blocked = self.processor.process_message(
             self.frame,
             headers={"room_id": "Room-C101", "student_hint": "Lê Văn Thiết"},
-            ts_ms=base_ts,
+            ts_ms=base_ts + 50000,
         )
-        self.assertTrue(first["stored"])
-
-        dup = self.processor.process_message(
-            self.frame,
-            headers={"room_id": "Room-C101", "student_hint": "Lê Văn Thiết"},
-            ts_ms=base_ts + 15000,
-        )
-        self.assertFalse(dup["stored"])
-        self.assertEqual(dup["reply_headers"]["stored"], "false")
-        self.assertEqual(self.tb_client.send_telemetry.call_count, 1)
-
-        other_room = self.processor.process_message(
-            self.frame,
-            headers={"room_id": "Room-C102", "student_hint": "Lê Văn Thiết"},
-            ts_ms=base_ts + 16000,
-        )
-        self.assertTrue(other_room["stored"])
+        self.assertFalse(blocked["stored"])
+        self.assertEqual(self.tb_client.send_telemetry.call_count, 5)
 
         other_student = self.processor.process_message(
             self.frame,
             headers={"room_id": "Room-C101", "student_hint": "Nguyễn Võ Minh Trí"},
-            ts_ms=base_ts + 17000,
+            ts_ms=base_ts + 51000,
         )
         self.assertTrue(other_student["stored"])
+        self.assertEqual(self.tb_client.send_telemetry.call_count, 6)
 
-        after_cooldown = self.processor.process_message(
+        after_window = self.processor.process_message(
             self.frame,
             headers={"room_id": "Room-C101", "student_hint": "Lê Văn Thiết"},
-            ts_ms=base_ts + 30000,
+            ts_ms=base_ts + 60000,
         )
-        self.assertTrue(after_cooldown["stored"])
-        self.assertEqual(self.tb_client.send_telemetry.call_count, 4)
+        self.assertTrue(after_window["stored"])
+        self.assertEqual(self.tb_client.send_telemetry.call_count, 7)
 
 
 if __name__ == "__main__":

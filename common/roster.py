@@ -7,6 +7,7 @@ from typing import Any
 
 from common.constants import (
     DEFAULT_COOLDOWN_SEC,
+    DEFAULT_MAX_ATTEMPTS,
     DEFAULT_UNASSIGNED_TOKEN,
     DEVICE_TYPE_ATTENDANCE_GATE,
     DEVICE_TYPE_ATTENDANCE_ROOM,
@@ -38,6 +39,7 @@ class RosterConfig:
     student_rooms: tuple[tuple[str, str], ...] = ()
     gate_device_type: str = DEVICE_TYPE_ATTENDANCE_GATE
     unassigned_gate: RoomSpec = DEFAULT_UNASSIGNED_GATE
+    max_attempts_per_window: int = DEFAULT_MAX_ATTEMPTS
 
     def label_map_dict(self) -> dict[str, str]:
         """Trả về ánh xạ nhãn mô hình sang tên sinh viên chuẩn dưới dạng dict."""
@@ -225,6 +227,9 @@ def load_roster(path: Path | None = None) -> RosterConfig:
     cooldown_sec = int(data.get("default_cooldown_sec", DEFAULT_COOLDOWN_SEC))
     if cooldown_sec <= 0:
         raise ValueError("Giá trị default_cooldown_sec phải là số nguyên dương.")
+    max_attempts = int(data.get("max_attempts_per_window", DEFAULT_MAX_ATTEMPTS))
+    if max_attempts <= 0:
+        raise ValueError("Giá trị max_attempts_per_window phải là số nguyên dương.")
     raw_rooms = data.get("rooms", [])
     if not isinstance(raw_rooms, list):
         raise ValueError("Trường 'rooms' trong roster.json phải là một mảng.")
@@ -248,4 +253,5 @@ def load_roster(path: Path | None = None) -> RosterConfig:
         student_rooms=student_rooms,
         gate_device_type=gate_type or DEVICE_TYPE_ATTENDANCE_GATE,
         unassigned_gate=unassigned_gate,
+        max_attempts_per_window=max_attempts,
     )
