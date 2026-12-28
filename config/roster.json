@@ -1,6 +1,14 @@
 {
   "device_type": "attendance_room",
+  "gate_device_type": "attendance_gate",
   "default_cooldown_sec": 30,
+  "unassigned_gate": {
+    "room_id": "Unassigned-Gate",
+    "label": "Cổng Kiosk Chưa Phân Phòng",
+    "building": "Kiosk Trung tâm",
+    "capacity": 1,
+    "access_token": "UIT_LAB06_UNASSIGNED_GATE_TOKEN"
+  },
   "rooms": [
     {
       "room_id": "Room-C101",
@@ -33,5 +41,10 @@
     "hohoangtien": "Hồ Hoàng Tiến",
     "levanthiet": "Lê Văn Thiết",
     "nguyenvominhtri": "Nguyễn Võ Minh Trí"
+  },
+  "student_rooms": {
+    "Hồ Hoàng Tiến": "Room-C101",
+    "Lê Văn Thiết": "Room-C102",
+    "Nguyễn Võ Minh Trí": "Room-E301"
   }
 }

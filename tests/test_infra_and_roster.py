@@ -7,7 +7,13 @@ import unittest
 
 import yaml
 
-from common.constants import DEFAULT_COOLDOWN_SEC, DEVICE_TYPE_ATTENDANCE_ROOM
+from common.constants import (
+    DEFAULT_COOLDOWN_SEC,
+    DEVICE_TYPE_ATTENDANCE_GATE,
+    DEVICE_TYPE_ATTENDANCE_ROOM,
+    UNASSIGNED_DEVICE_NAME,
+    UNASSIGNED_ROOM_ID,
+)
 from common.roster import load_roster
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -84,6 +90,49 @@ class TestRosterConfig(unittest.TestCase):
         self.assertEqual(roster.resolve_room(None).room_id, "Room-C101")
         self.assertEqual(roster.resolve_room("Room-Unknown").room_id, "Room-C101")
         self.assertEqual(roster.resolve_room("Room-E301").room_id, "Room-E301")
+        self.assertEqual(roster.gate_device_type, DEVICE_TYPE_ATTENDANCE_GATE)
+        self.assertEqual(roster.unassigned_gate.room_id, UNASSIGNED_DEVICE_NAME)
+        self.assertEqual(
+            [d.room_id for d in roster.all_storage_devices()],
+            ["Room-C101", "Room-C102", "Room-E301", UNASSIGNED_DEVICE_NAME],
+        )
+
+    def test_student_room_mapping_and_unassigned_gate_routing(self) -> None:
+        roster = load_roster()
+        self.assertEqual(roster.resolve_student_room_id("Hồ Hoàng Tiến"), "Room-C101")
+        self.assertEqual(roster.resolve_student_room_id("Lê Văn Thiết"), "Room-C102")
+        self.assertEqual(roster.resolve_student_room_id("Nguyễn Võ Minh Trí"), "Room-E301")
+        self.assertEqual(roster.resolve_student_room_id("levanthiet"), "Room-C102")
+        self.assertEqual(roster.resolve_student_room_id("Unknown"), UNASSIGNED_ROOM_ID)
+        self.assertEqual(roster.resolve_student_room_id(None), UNASSIGNED_ROOM_ID)
+
+        dev_auto, rid_auto = roster.resolve_attendance_target("Nguyễn Võ Minh Trí")
+        self.assertEqual((dev_auto.room_id, rid_auto), ("Room-E301", "Room-E301"))
+
+        dev_override, rid_override = roster.resolve_attendance_target("Lê Văn Thiết", "Room-C101")
+        self.assertEqual((dev_override.room_id, rid_override), ("Room-C101", "Room-C101"))
+
+        dev_unk, rid_unk = roster.resolve_attendance_target("Unknown", "Room-C101")
+        self.assertEqual((dev_unk.room_id, rid_unk), (UNASSIGNED_DEVICE_NAME, UNASSIGNED_ROOM_ID))
+
+    def test_reject_invalid_student_rooms_and_duplicate_gate_token(self) -> None:
+        bad_mapping = {
+            "rooms": [{"room_id": "Room-C101", "access_token": "KEY_1"}],
+            "students": ["Lê Văn Thiết"],
+            "student_rooms": {"Lê Văn Thiết": "Room-Z999"},
+        }
+        dup_gate = {
+            "rooms": [{"room_id": "Room-C101", "access_token": "KEY_1"}],
+            "students": ["Lê Văn Thiết"],
+            "unassigned_gate": {"room_id": "Unassigned-Gate", "access_token": "KEY_1"},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            p1 = _write_temp_roster(Path(tmp), bad_mapping)
+            with self.assertRaises(ValueError):
+                load_roster(p1)
+            p2 = _write_temp_roster(Path(tmp), dup_gate)
+            with self.assertRaises(ValueError):
+                load_roster(p2)
 
     def test_dynamic_add_and_remove_rooms_students(self) -> None:
         custom_data = {
